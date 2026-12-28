@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cli = fileURLToPath(new URL('../dist/index.js', import.meta.url));
@@ -194,7 +195,84 @@ try {
   assert.equal(afterNote.declaredStatus, 'accepted');
   assert.equal(afterNote.reviewStatus, 'unreviewed');
 
-  // 7. v0.10.0 governed lifecycle: propose, review, anti-self-approval, export, opt-in prepare, stale & revoke.
+  // 7. v0.10.0 governed lifecycle: Ed25519 reviewer auth, propose, review, anti-self-approval,
+  //    replay/vault-switch/tamper guards, orphan recovery, export, opt-in prepare, stale & revoke.
+  const revB = generateKeyPairSync('ed25519');
+  const revC = generateKeyPairSync('ed25519');
+  const attacker = generateKeyPairSync('ed25519');
+  const pubBFile = join(root, 'reviewer-b.pub.pem');
+  const privBFile = join(root, 'reviewer-b.priv.pem');
+  const pubCFile = join(root, 'reviewer-c.pub.pem');
+  const sigFile = join(root, 'review-sig.bin');
+  const replaySigFile = join(root, 'replay-sig.bin');
+  writeFileSync(pubBFile, revB.publicKey.export({ format: 'pem', type: 'spki' }));
+  writeFileSync(privBFile, revB.privateKey.export({ format: 'pem', type: 'pkcs8' }));
+  writeFileSync(pubCFile, revC.publicKey.export({ format: 'pem', type: 'spki' }));
+
+  // Refuse private PEM when registering reviewers.
+  assert.match(
+    kyn(
+      projectA,
+      ['knowledge', 'reviewer', 'add', '--reviewer', 'human:reviewer-b', '--public-key', privBFile],
+      1
+    ).stderr,
+    /public PEM/i
+  );
+  // Register independent human reviewers B and C.
+  const addedB = json(projectA, [
+    'knowledge',
+    'reviewer',
+    'add',
+    '--reviewer',
+    'human:reviewer-b',
+    '--public-key',
+    pubBFile,
+  ]);
+  assert.equal(addedB.reviewer, 'human:reviewer-b');
+  json(projectA, [
+    'knowledge',
+    'reviewer',
+    'add',
+    '--reviewer',
+    'human:reviewer-c',
+    '--public-key',
+    pubCFile,
+  ]);
+  assert.equal(json(projectA, ['knowledge', 'reviewer', 'list']).length, 2);
+
+  function signCliReview(dir, path, decision, digest, reviewer, privKey, note, saveSigTo) {
+    const challenge = kyn(dir, [
+      'knowledge',
+      'review-challenge',
+      path,
+      '--decision',
+      decision,
+      '--digest',
+      digest,
+      '--reviewer',
+      reviewer,
+    ]).stdout;
+    assert.match(challenge, /^[a-f0-9]{64}$/);
+    const sigBuf = sign(null, Buffer.from(challenge, 'utf8'), privKey);
+    writeFileSync(sigFile, sigBuf);
+    if (saveSigTo) writeFileSync(saveSigTo, sigBuf);
+    return json(dir, [
+      'knowledge',
+      'review',
+      path,
+      '--decision',
+      decision,
+      '--digest',
+      digest,
+      '--reviewer',
+      reviewer,
+      '--signature',
+      sigFile,
+      '--note',
+      note,
+    ]);
+  }
+
   const noProvFile = join(root, 'proposal-no-prov.json');
   writeFileSync(
     noProvFile,
@@ -249,11 +327,13 @@ try {
   );
   const prop = json(projectA, ['knowledge', 'propose', '--input', validPropFile]);
   assert.equal(prop.path, 'propostas/adr-idempotencia-cli.md');
+  assert.equal(prop.vaultId, initA.vaultId);
   assert.equal(prop.reviewStatus, 'unreviewed');
   assert.equal(prop.authority, 'none');
   const propFilePath = join(initA.corpusRoot, prop.path);
   const propInitialText = readFileSync(propFilePath, 'utf8');
   assert.ok(propInitialText.includes('status: proposed'));
+  assert.ok(propInitialText.includes('author: "human:alice"'));
   assert.ok(!propInitialText.includes('status: accepted'));
 
   // Duplicate proposal refused.
@@ -262,14 +342,14 @@ try {
     /duplicate|already exists/i
   );
 
-  // Anti-self-approval and stale digest refused.
+  // Anti-self-approval, unregistered reviewer, wrong digest and wrong key refused.
   for (const badReviewer of ['codex', 'agent:codex', 'human:alice']) {
     assert.match(
       kyn(
         projectA,
         [
           'knowledge',
-          'review',
+          'review-challenge',
           prop.path,
           '--decision',
           'approve',
@@ -277,8 +357,6 @@ try {
           prop.contentDigest,
           '--reviewer',
           badReviewer,
-          '--note',
-          'Autoaprovação indevida',
         ],
         1
       ).stderr,
@@ -290,7 +368,25 @@ try {
       projectA,
       [
         'knowledge',
-        'review',
+        'review-challenge',
+        prop.path,
+        '--decision',
+        'approve',
+        '--digest',
+        prop.contentDigest,
+        '--reviewer',
+        'human:ghost',
+      ],
+      1
+    ).stderr,
+    /not registered/i
+  );
+  assert.match(
+    kyn(
+      projectA,
+      [
+        'knowledge',
+        'review-challenge',
         prop.path,
         '--decision',
         'approve',
@@ -298,21 +394,15 @@ try {
         '0'.repeat(64),
         '--reviewer',
         'human:reviewer-b',
-        '--note',
-        'Digest errado',
       ],
       1
     ).stderr,
     /digest/i
   );
 
-  // Export refuses unreviewed note.
-  assert.match(kyn(projectA, ['knowledge', 'export', '--paths', prop.path], 1).stderr, /approved/i);
-
-  // Independent human approval enables index, search, export and opt-in context integration.
-  const approved = json(projectA, [
+  const chJson = json(projectA, [
     'knowledge',
-    'review',
+    'review-challenge',
     prop.path,
     '--decision',
     'approve',
@@ -320,11 +410,53 @@ try {
     prop.contentDigest,
     '--reviewer',
     'human:reviewer-b',
-    '--note',
-    'Aprovado após conferência',
+    '--json',
   ]);
+  assert.equal(chJson.vaultId, initA.vaultId);
+  assert.equal(chJson.sequence, 1);
+
+  // Forged signature (attacker key impersonating human:reviewer-b) refused.
+  writeFileSync(sigFile, sign(null, Buffer.from(chJson.challenge, 'utf8'), attacker.privateKey));
+  assert.match(
+    kyn(
+      projectA,
+      [
+        'knowledge',
+        'review',
+        prop.path,
+        '--decision',
+        'approve',
+        '--digest',
+        prop.contentDigest,
+        '--reviewer',
+        'human:reviewer-b',
+        '--signature',
+        sigFile,
+        '--note',
+        'Chave falsa',
+      ],
+      1
+    ).stderr,
+    /invalid Ed25519 signature/i
+  );
+
+  // Export refuses unreviewed note.
+  assert.match(kyn(projectA, ['knowledge', 'export', '--paths', prop.path], 1).stderr, /approved/i);
+
+  // Independent Ed25519-authenticated human approval enables index, search, export and opt-in context integration.
+  const approved = signCliReview(
+    projectA,
+    prop.path,
+    'approve',
+    prop.contentDigest,
+    'human:reviewer-b',
+    revB.privateKey,
+    'Aprovado após conferência',
+    replaySigFile
+  );
   assert.equal(approved.reviewStatus, 'approved');
   assert.equal(approved.receipt.sequence, 1);
+  assert.equal(approved.receipt.vaultId, initA.vaultId);
 
   const idxAfterApprove = json(projectA, ['knowledge', 'index']);
   const indexedProp = idxAfterApprove.notes.find((n) => n.path === prop.path);
@@ -338,7 +470,7 @@ try {
   assert.equal(searchedProp.reviewReceiptId, approved.receipt.id);
   assert.equal(searchAfterApprove.authority, 'none');
 
-  // Private proposal stays forbidden from export even after human approval.
+  // Private proposal stays forbidden from export even after signed human approval.
   const privPropFile = join(root, 'proposal-priv.json');
   writeFileSync(
     privPropFile,
@@ -355,19 +487,15 @@ try {
     })
   );
   const privProp = json(projectA, ['knowledge', 'propose', '--input', privPropFile]);
-  json(projectA, [
-    'knowledge',
-    'review',
+  signCliReview(
+    projectA,
     privProp.path,
-    '--decision',
     'approve',
-    '--digest',
     privProp.contentDigest,
-    '--reviewer',
     'human:reviewer-b',
-    '--note',
-    'Revisada mas privada',
-  ]);
+    revB.privateKey,
+    'Revisada mas privada'
+  );
   assert.match(
     kyn(projectA, ['knowledge', 'export', '--paths', privProp.path], 1).stderr,
     /private/i
@@ -382,6 +510,7 @@ try {
     '4000',
   ]);
   assert.deepEqual(exported.notes.map((n) => n.path), [prop.path]);
+  assert.equal(exported.vaultId, initA.vaultId);
   assert.equal(exported.budgetScope, 'full-json-response');
   assert.ok(JSON.stringify(exported, null, 2).length <= 4000);
 
@@ -414,9 +543,7 @@ try {
   assert.ok(prepWithKnowledge.prompt.includes('adr-idempotencia-cli'));
   assert.ok(!prepWithKnowledge.prompt.includes('nota-privada-cli'));
   assert.ok(!prepWithKnowledge.prompt.includes('draft.md'));
-  assert.ok(
-    prepWithKnowledge.budget.estimatedTokens <= prepWithKnowledge.budget.maxTokens
-  );
+  assert.ok(prepWithKnowledge.budget.estimatedTokens <= prepWithKnowledge.budget.maxTokens);
 
   // External Obsidian edit turns approved note stale, blocking export and context inclusion.
   writeFileSync(propFilePath, propInitialText + '\nAlteração externa pós-aprovação.\n');
@@ -439,22 +566,129 @@ try {
   assert.equal(prepStale.knowledge.included, 0);
   assert.ok(prepStale.knowledge.omittedStale >= 1);
 
-  // Revoke marks latest review status as revoked.
-  const revoked = json(projectA, [
-    'knowledge',
-    'review',
+  // Revoke from workerA links sequence 2 to sequence 1 across worktrees.
+  const revoked = signCliReview(
+    workerA,
     prop.path,
-    '--decision',
     'revoke',
-    '--digest',
     staleNote.sha256,
-    '--reviewer',
-    'human:reviewer-b',
-    '--note',
-    'Revogada após alteração externa',
-  ]);
+    'human:reviewer-c',
+    revC.privateKey,
+    'Revogada após alteração externa'
+  );
   assert.equal(revoked.reviewStatus, 'revoked');
   assert.equal(revoked.receipt.sequence, 2);
+  assert.equal(revoked.receipt.previousReceiptId, approved.receipt.id);
+
+  // Replaying sequence 1 signature at sequence 3 fails.
+  assert.match(
+    kyn(
+      projectA,
+      [
+        'knowledge',
+        'review',
+        prop.path,
+        '--decision',
+        'approve',
+        '--digest',
+        staleNote.sha256,
+        '--reviewer',
+        'human:reviewer-b',
+        '--signature',
+        replaySigFile,
+        '--note',
+        'Replay indevido',
+      ],
+      1
+    ).stderr,
+    /invalid Ed25519 signature/i
+  );
+
+  // Orphan recovery CLI (--dry-run + apply) on simulated crash file.
+  const orphanPath = join(initA.corpusRoot, 'propostas', 'adr-orphan-cli.md');
+  writeFileSync(
+    orphanPath,
+    propInitialText.replaceAll('adr-idempotencia-cli', 'adr-orphan-cli')
+  );
+  const dryRecover = json(projectA, ['knowledge', 'recover-proposals', '--dry-run']);
+  assert.deepEqual(dryRecover.orphans.map((o) => o.path), ['propostas/adr-orphan-cli.md']);
+  assert.equal(dryRecover.recovered.length, 0);
+  const appliedRecover = json(projectA, ['knowledge', 'recover-proposals']);
+  assert.deepEqual(appliedRecover.recovered.map((r) => r.path), ['propostas/adr-orphan-cli.md']);
+  assert.equal(json(projectA, ['knowledge', 'recover-proposals']).recovered.length, 0);
+
+  // Vault switch invalidates Vault 1 approvals and blocks cross-vault signature replay.
+  const vault2 = join(root, 'vault-2');
+  mkdirSync(vault2);
+  const initA2 = json(projectA, [
+    'knowledge',
+    'init',
+    '--vault',
+    vault2,
+    '--namespace',
+    'alpha',
+    '--update',
+  ]);
+  assert.notEqual(initA2.vaultId, initA.vaultId);
+  writeFileSync(join(initA2.corpusRoot, prop.path), propInitialText);
+  const idxV2 = json(projectA, ['knowledge', 'index']);
+  assert.equal(idxV2.notes.find((n) => n.path === prop.path).reviewStatus, 'unreviewed');
+  // Register copied proposal in vault 2 so replay reaches signature verification.
+  assert.deepEqual(
+    json(projectA, ['knowledge', 'recover-proposals']).recovered.map((r) => r.path),
+    [prop.path]
+  );
+  assert.match(
+    kyn(
+      projectA,
+      [
+        'knowledge',
+        'review',
+        prop.path,
+        '--decision',
+        'approve',
+        '--digest',
+        prop.contentDigest,
+        '--reviewer',
+        'human:reviewer-b',
+        '--signature',
+        replaySigFile,
+        '--note',
+        'Replay cross-vault',
+      ],
+      1
+    ).stderr,
+    /invalid Ed25519 signature/i
+  );
+
+  // Tampered receipt on disk blocks export and review fail-closed.
+  const commonDir = resolve(projectA, git(projectA, 'rev-parse', '--git-common-dir'));
+  const receiptPath = join(commonDir, 'kyncode', 'knowledge', 'v1', 'reviews', `${approved.receipt.id}.json`);
+  const receiptOrig = readFileSync(receiptPath, 'utf8');
+  const receiptTampered = JSON.parse(receiptOrig);
+  receiptTampered.note = 'adulterado';
+  receiptTampered.decision = 'reject';
+  writeFileSync(receiptPath, JSON.stringify(receiptTampered) + '\n', { mode: 0o600 });
+  assert.match(kyn(projectA, ['knowledge', 'export'], 1).stderr, /tampered|invalid|challenge|signature/i);
+  assert.match(
+    kyn(
+      projectA,
+      [
+        'knowledge',
+        'review-challenge',
+        prop.path,
+        '--decision',
+        'approve',
+        '--digest',
+        prop.contentDigest,
+        '--reviewer',
+        'human:reviewer-b',
+      ],
+      1
+    ).stderr,
+    /tampered|invalid|challenge|signature/i
+  );
+  writeFileSync(receiptPath, receiptOrig, { mode: 0o600 });
 
   // Governance policy stays untouched and Git repositories stay clean.
   assert.equal(readFileSync(join(projectA, '.kyncode/governance.md'), 'utf8'), policyBefore);
@@ -463,7 +697,7 @@ try {
   assert.equal(git(workerA, 'status', '--short'), '');
 
   console.log(
-    'PASS: knowledge v0.10.0 init/index/search/propose/review/export, anti-self-approval, opt-in prepare --include-knowledge, vault preservation, cross-project isolation, worktree sharing, symlink/.obsidian/YAML/binary/secret rejection, prompt-injection safety, stale invalidation, revocation and clean Git status.'
+    'PASS: knowledge v0.10.0 Ed25519 reviewer auth, init/index/search/propose/review-challenge/review/recover-proposals/export, anti-self-approval, replay/vault-switch/tamper guards, opt-in prepare --include-knowledge, cross-project isolation, worktree sharing, prompt-injection safety, stale invalidation, revocation and clean Git status.'
   );
 } finally {
   rmSync(root, { recursive: true, force: true });

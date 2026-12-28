@@ -83,7 +83,7 @@ Revise a política e os arquivos gerados antes do commit no branch base. Os novo
 
 **Novo em 0.8:** [Runtime nativo](docs/kyncode/runtime.md) para hooks documentados de Claude Code e Codex usados no Orca, aprovações Ed25519 destacadas e observações correlacionadas. O vínculo e a instalação são explícitos; os hooks ainda precisam ser validados no host real.
 
-**Novo em 0.10:** [Knowledge Engine](docs/kyncode/knowledge.md) adiciona `kyn knowledge propose | review | export` e `kyn prepare --include-knowledge` (opt-in), com bloqueio de autoaprovação por agentes/autor, recibos humanos monotônicos vinculados ao SHA-256, invalidação imediata para `stale` em edições externas, exportação com orçamento JSON integral e preservação das passagens do repositório no contexto. Notas continuam sendo dados não confiáveis, sem autoridade sobre políticas.
+**Novo em 0.10:** [Knowledge Engine](docs/kyncode/knowledge.md) adiciona `kyn knowledge reviewer add|list | propose | recover-proposals | review-challenge | review | export` e `kyn prepare --include-knowledge` (opt-in), reaproveitando a verificação Ed25519 do Native Runtime para autenticar revisores humanos (chaves privadas fora do acesso dos agentes), vinculando cada recibo a projeto, `vaultId`, caminho, ID da nota, SHA-256, decisão, revisor e sequência atômica encadeada, com detecção fail-closed de adulteração/replay, recuperação segura de órfãs, exportação com orçamento JSON integral e preservação das passagens do repositório no contexto. Notas continuam sendo dados não confiáveis, sem autoridade sobre políticas.
 
 Consulte `--help` em qualquer comando e o [índice de documentação](docs/README.md) para contratos e exemplos completos.
 

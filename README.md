@@ -87,7 +87,7 @@ Follow the [hands-on quickstart](docs/quickstart.md) to create a real specificat
 
 **New in 0.8:** [Native Runtime](docs/kyncode/runtime.md) adds documented Claude Code and Codex hook adapters, detached Ed25519 reviews and correlated observations. Installation is explicit; a real provider/Orca host validation remains outstanding.
 
-**New in 0.10:** [Knowledge Engine](docs/kyncode/knowledge.md) adds governed `kyn knowledge propose | review | export` and opt-in `kyn prepare --include-knowledge`, with anti-self-approval, monotonic digest-bound human review receipts, instant `stale` invalidation on external edits, deduplicated full-JSON-budgeted exports and non-evicting context integration. Notes remain untrusted data with no policy authority.
+**New in 0.10:** [Knowledge Engine](docs/kyncode/knowledge.md) adds governed `kyn knowledge reviewer add|list | propose | recover-proposals | review-challenge | review | export` and opt-in `kyn prepare --include-knowledge`, reusing Native Runtime Ed25519 verification to authenticate human reviewers (private keys stay outside agent access), binding every receipt to project, `vaultId`, path, note ID, SHA-256 digest, decision, reviewer and atomic hash-linked sequence, with fail-closed tamper/replay detection, safe orphan recovery, full-JSON-budgeted exports and non-evicting context integration. Notes remain untrusted data with no policy authority.
 
 Every command supports help through `--help`. The [documentation index](docs/README.md) links to detailed contracts and examples.
 

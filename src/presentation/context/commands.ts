@@ -106,7 +106,11 @@ export function registerContextCommands(program: Command): void {
             ctx.proposalStore,
             ctx.reviewStore,
             ctx.newId,
-            ctx.worktreeId
+            ctx.worktreeId,
+            ctx.reviewerStore,
+            ctx.signatures,
+            ctx.hash,
+            ctx.stableId
           );
           const selectedKnowledge = await knowledge.selectForContext({
             task,

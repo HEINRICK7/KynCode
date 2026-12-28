@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import { KnowledgeService } from '../../application/knowledge/service.js';
 import type { KnowledgeReviewDecision } from '../../domain/knowledge/model.js';
 import { connectKnowledge } from '../../infrastructure/knowledge/workspace.js';
+import { readBounded, reviewerPublicKey } from '../../infrastructure/runtime/workspace.js';
 import { readJsonInput } from '../shared/json-input.js';
 
 function output(value: unknown): void {
@@ -18,7 +19,11 @@ async function serviceFor(project: string): Promise<KnowledgeService> {
     ctx.proposalStore,
     ctx.reviewStore,
     ctx.newId,
-    ctx.worktreeId
+    ctx.worktreeId,
+    ctx.reviewerStore,
+    ctx.signatures,
+    ctx.hash,
+    ctx.stableId
   );
 }
 
@@ -88,14 +93,83 @@ export function registerKnowledgeCommands(program: Command): void {
     });
 
   group
-    .command('review <path>')
-    .description('Record an immutable human review receipt bound to the exact note SHA-256 digest')
+    .command('recover-proposals')
+    .description('Safely register orphan proposal notes in propostas/ that lack a proposal receipt')
+    .option('--dry-run', 'Report orphan proposals without writing records')
+    .option('--project <path>', 'Project/worktree root', process.cwd())
+    .action(async ({ dryRun, project }) => {
+      const service = await serviceFor(project);
+      output(await service.recoverOrphanProposals({ dryRun: Boolean(dryRun) }));
+    });
+
+  const reviewerGroup = group
+    .command('reviewer')
+    .description('Manage trusted human reviewer Ed25519 public keys (never private keys)');
+
+  reviewerGroup
+    .command('add')
+    .description('Register an immutable human reviewer identity and Ed25519 SPKI public key')
+    .requiredOption('--reviewer <label>', 'Independent human reviewer label (no agent IDs)')
+    .requiredOption('--public-key <file>', 'External reviewer Ed25519 public PEM file')
+    .option('--project <path>', 'Project/worktree root', process.cwd())
+    .action(async ({ reviewer, publicKey, project }) => {
+      const service = await serviceFor(project);
+      output(
+        await service.registerReviewer({
+          reviewer,
+          publicKey: await reviewerPublicKey(publicKey),
+        })
+      );
+    });
+
+  reviewerGroup
+    .command('list')
+    .description('List registered human reviewers and Ed25519 key fingerprints')
+    .option('--project <path>', 'Project/worktree root', process.cwd())
+    .action(async ({ project }) => {
+      const service = await serviceFor(project);
+      output(await service.listReviewers());
+    });
+
+  group
+    .command('review-challenge <path>')
+    .description(
+      'Verify note digest and chain state and print the Ed25519 signing challenge (no trailing newline)'
+    )
     .requiredOption('--decision <decision>', 'approve, reject, or revoke')
     .requiredOption('--digest <sha256>', 'Exact current SHA-256 digest of the note')
-    .requiredOption('--reviewer <label>', 'Independent human reviewer label (no agent IDs)')
+    .requiredOption('--reviewer <label>', 'Registered independent human reviewer label')
+    .option('--json', 'Emit full structured challenge metadata as JSON')
+    .option('--project <path>', 'Project/worktree root', process.cwd())
+    .action(async (path, { decision, digest, reviewer, json, project }) => {
+      const service = await serviceFor(project);
+      const result = await service.reviewChallenge({
+        path,
+        decision: decision as KnowledgeReviewDecision,
+        digest,
+        reviewer,
+      });
+      if (json) output(result);
+      else process.stdout.write(result.challenge);
+    });
+
+  group
+    .command('review <path>')
+    .description(
+      'Record an immutable Ed25519-authenticated human review receipt bound to project, vault, digest and sequence'
+    )
+    .requiredOption('--decision <decision>', 'approve, reject, or revoke')
+    .requiredOption('--digest <sha256>', 'Exact current SHA-256 digest of the note')
+    .requiredOption('--reviewer <label>', 'Registered independent human reviewer label')
+    .requiredOption(
+      '--signature <file>',
+      'Detached 64-byte Ed25519 signature over review-challenge (private key stays outside agent access)'
+    )
     .requiredOption('--note <text>', 'Short review note')
     .option('--project <path>', 'Project/worktree root', process.cwd())
-    .action(async (path, { decision, digest, reviewer, note, project }) => {
+    .action(async (path, { decision, digest, reviewer, signature, note, project }) => {
+      const sigBytes = await readBounded(signature, 64);
+      if (sigBytes.length !== 64) throw new Error('Expected a 64-byte Ed25519 signature.');
       const service = await serviceFor(project);
       output(
         await service.review({
@@ -103,6 +177,7 @@ export function registerKnowledgeCommands(program: Command): void {
           decision: decision as KnowledgeReviewDecision,
           digest,
           reviewer,
+          signature: sigBytes.toString('base64'),
           note,
         })
       );

@@ -1,4 +1,15 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -11,8 +22,67 @@ import {
   searchKnowledgeCorpus,
   validateKnowledgeRelativePath,
   type KnowledgeConfig,
+  type KnowledgeProposalRecord,
 } from '../src/domain/knowledge/model.js';
 import { connectKnowledge } from '../src/infrastructure/knowledge/workspace.js';
+import { reviewerPublicKey } from '../src/infrastructure/runtime/workspace.js';
+
+function makeEd25519Keypair() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  return {
+    publicKeyDerBase64: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+    publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+    privateKeyPem: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    signChallenge: (challenge: string) =>
+      sign(null, Buffer.from(challenge, 'utf8'), privateKey).toString('base64'),
+  };
+}
+
+async function createService(project: string, stateHome?: string, now?: () => string) {
+  const ctx = await connectKnowledge(project, stateHome);
+  return {
+    ctx,
+    svc: new KnowledgeService(
+      ctx.configStore,
+      ctx.vaultGateway,
+      ctx.projectId,
+      now ?? ctx.now,
+      ctx.proposalStore,
+      ctx.reviewStore,
+      ctx.newId,
+      ctx.worktreeId,
+      ctx.reviewerStore,
+      ctx.signatures,
+      ctx.hash,
+      ctx.stableId
+    ),
+  };
+}
+
+async function signReview(
+  svc: KnowledgeService,
+  keypair: ReturnType<typeof makeEd25519Keypair>,
+  input: {
+    path: string;
+    decision: 'approve' | 'reject' | 'revoke';
+    digest: string;
+    reviewer: string;
+    note: string;
+  }
+) {
+  const challenge = await svc.reviewChallenge({
+    path: input.path,
+    decision: input.decision,
+    digest: input.digest,
+    reviewer: input.reviewer,
+  });
+  const signature = keypair.signChallenge(challenge.challenge);
+  return {
+    challenge,
+    signature,
+    result: await svc.review({ ...input, signature }),
+  };
+}
 
 const scope = { projectId: 'a'.repeat(64), namespace: 'proj-alpha' };
 const sha = (fill: string) => fill.repeat(64);
@@ -541,8 +611,8 @@ describe('Knowledge Engine service and filesystem adapter', () => {
   });
 });
 
-describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)', () => {
-  it('supports proposals, human review with anti-self-approval, external edit invalidation, revocation, export and selective context', async () => {
+describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, concurrency, orphan recovery)', () => {
+  it('authenticates human reviews with Ed25519, rejects fake identities/private keys/replays/tampering, and preserves authority: none', async () => {
     const base = tempDir('kyn-knowledge-gov-');
     const vault = join(base, 'vault');
     const project = join(base, 'project');
@@ -551,18 +621,43 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
     mkdirSync(project);
     mkdirSync(stateHome);
 
-    const ctx = await connectKnowledge(project, stateHome);
-    const svc = new KnowledgeService(
-      ctx.configStore,
-      ctx.vaultGateway,
-      ctx.projectId,
-      ctx.now,
-      ctx.proposalStore,
-      ctx.reviewStore,
-      ctx.newId,
-      ctx.worktreeId
-    );
+    const alice = makeEd25519Keypair();
+    const bob = makeEd25519Keypair();
+    const attacker = makeEd25519Keypair();
+
+    // Refuse private PEM in reviewerPublicKey loader.
+    const privatePemPath = join(base, 'priv.pem');
+    writeFileSync(privatePemPath, bob.privateKeyPem);
+    await expect(reviewerPublicKey(privatePemPath)).rejects.toThrow(/public PEM/i);
+
+    const { ctx, svc } = await createService(project, stateHome);
     const init = await svc.init({ vaultPath: vault, namespace: 'gov-proj' });
+
+    // Agent identities rejected when registering reviewers.
+    for (const badReviewer of [
+      'agent:codex',
+      'codex',
+      'claude',
+      'antigravity',
+      'gemini',
+      'copilot',
+      'assistant',
+    ]) {
+      await expect(
+        svc.registerReviewer({ reviewer: badReviewer, publicKey: bob.publicKeyDerBase64 })
+      ).rejects.toThrow(/self-approval|agent/i);
+    }
+
+    await svc.registerReviewer({ reviewer: 'human:alice', publicKey: alice.publicKeyDerBase64 });
+    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
+    // Reviewer keys are immutable.
+    await expect(
+      svc.registerReviewer({ reviewer: 'human:bob', publicKey: attacker.publicKeyDerBase64 })
+    ).rejects.toThrow(/already registered/i);
+    expect((await svc.listReviewers()).map((r) => r.reviewer).sort()).toEqual([
+      'human:alice',
+      'human:bob',
+    ]);
 
     // Missing provenance rejected.
     await expect(
@@ -595,7 +690,7 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
       })
     ).rejects.toThrow(/credential/i);
 
-    // Valid proposal creates propostas/<id>.md with status: proposed and unreviewed status.
+    // Valid proposal creates propostas/<id>.md with status: proposed, author metadata, and unreviewed status.
     const proposal = await svc.propose({
       id: 'adr-fila-idempotente',
       type: 'decision',
@@ -609,10 +704,12 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
       provenance: [{ kind: 'git', ref: 'abc1234', path: 'docs/architecture.md' }],
     });
     expect(proposal.path).toBe('propostas/adr-fila-idempotente.md');
+    expect(proposal.vaultId).toBe(init.vaultId);
     expect(proposal.reviewStatus).toBe('unreviewed');
     const noteFile = join(init.corpusRoot, proposal.path);
     const noteText = readFileSync(noteFile, 'utf8');
     expect(noteText).toContain('status: proposed');
+    expect(noteText).toContain('author: "human:alice"');
     expect(noteText).not.toContain('status: accepted');
 
     // Duplicate proposal fails.
@@ -630,51 +727,118 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
       })
     ).rejects.toThrow(/already exists|duplicate/i);
 
-    // Agent self-approval and author self-approval MUST fail.
-    for (const badReviewer of [
-      'agent:codex',
-      'codex',
-      'claude',
-      'antigravity',
-      'gemini',
-      'copilot',
-      'assistant',
-      'human:alice',
-    ]) {
-      await expect(
-        svc.review({
-          path: proposal.path,
-          decision: 'approve',
-          digest: proposal.contentDigest,
-          reviewer: badReviewer,
-          note: 'Tentativa indevida',
-        })
-      ).rejects.toThrow(/self-approval|agent/i);
-    }
+    // Proposal author cannot self-approve even if registered with a valid Ed25519 key.
+    await expect(
+      svc.reviewChallenge({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:alice',
+      })
+    ).rejects.toThrow(/self-approval/i);
+
+    // Unregistered human reviewer rejected.
+    await expect(
+      svc.reviewChallenge({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:ghost',
+      })
+    ).rejects.toThrow(/not registered/i);
 
     // Stale digest rejected.
     await expect(
-      svc.review({
+      svc.reviewChallenge({
         path: proposal.path,
         decision: 'approve',
         digest: sha('0'),
         reviewer: 'human:bob',
-        note: 'Digest errado',
       })
     ).rejects.toThrow(/digest/i);
+
+    // Impersonating human:bob with attacker's key, corrupted signature, malformed signature, or runtime domain challenge all fail.
+    const approveChallenge = await svc.reviewChallenge({
+      path: proposal.path,
+      decision: 'approve',
+      digest: proposal.contentDigest,
+      reviewer: 'human:bob',
+    });
+    const wrongSig = attacker.signChallenge(approveChallenge.challenge);
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:bob',
+        signature: wrongSig,
+        note: 'Chave falsa',
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
+
+    const runtimeDomainChallenge = ctx.hash([
+      'kyncode:runtime-signature:v1',
+      approveChallenge.projectId,
+      approveChallenge.vaultId,
+      approveChallenge.path,
+    ]);
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:bob',
+        signature: bob.signChallenge(runtimeDomainChallenge),
+        note: 'Replay de domínio runtime',
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
+
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:bob',
+        signature: 'not-a-valid-signature',
+        note: 'Assinatura malformada',
+      })
+    ).rejects.toThrow(/signature/i);
+
+    // Replaying a signature created for reject when calling approve fails.
+    const rejectChallenge = await svc.reviewChallenge({
+      path: proposal.path,
+      decision: 'reject',
+      digest: proposal.contentDigest,
+      reviewer: 'human:bob',
+    });
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:bob',
+        signature: bob.signChallenge(rejectChallenge.challenge),
+        note: 'Replay de decisão',
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
 
     // Export refuses unreviewed note.
     await expect(svc.export({ paths: [proposal.path] })).rejects.toThrow(/approved/i);
 
-    // Independent human review approves exact digest.
+    // Valid Ed25519 approval by independent human:bob succeeds.
+    const approveSig = bob.signChallenge(approveChallenge.challenge);
     const approved = await svc.review({
       path: proposal.path,
       decision: 'approve',
       digest: proposal.contentDigest,
       reviewer: 'human:bob',
+      signature: approveSig,
       note: 'Revisado contra evidência Git',
     });
     expect(approved.reviewStatus).toBe('approved');
+    expect(approved.receipt.vaultId).toBe(init.vaultId);
+    expect(approved.receipt.sequence).toBe(1);
+    expect(approved.receipt.previousReceiptId).toBeNull();
 
     // Index and default search reflect approved status while keeping authority: none.
     const idxApproved = await svc.index();
@@ -683,12 +847,36 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
     expect(indexedProposal?.reviewReceiptId).toBe(approved.receipt.id);
     expect(idxApproved.authority).toBe('none');
     const searchApproved = await svc.search({ query: 'deduplicação Pix' });
-    const searchedProposal = searchApproved.results.find((r) => r.path === proposal.path);
-    expect(searchedProposal?.reviewStatus).toBe('approved');
-    expect(searchedProposal?.reviewReceiptId).toBe(approved.receipt.id);
+    expect(searchApproved.results.find((r) => r.path === proposal.path)?.reviewStatus).toBe(
+      'approved'
+    );
     expect(searchApproved.authority).toBe('none');
 
-    // Context selection includes ONLY approved project notes.
+    // Cross-note signature replay onto a second note with identical body fails.
+    const secondProp = await svc.propose({
+      id: 'adr-fila-copia',
+      type: 'decision',
+      title: 'Fila idempotente',
+      visibility: 'project',
+      author: 'human:alice',
+      authorRole: 'human',
+      summary: 'Deduplicar mensagens na fila antes de processar pagamentos.',
+      body: '# Fila idempotente\n\nUsar chave única para deduplicação de eventos Pix.\n',
+      tags: ['fila', 'pix'],
+      provenance: [{ kind: 'git', ref: 'abc1234', path: 'docs/architecture.md' }],
+    });
+    await expect(
+      svc.review({
+        path: secondProp.path,
+        decision: 'approve',
+        digest: secondProp.contentDigest,
+        reviewer: 'human:bob',
+        signature: approveSig,
+        note: 'Replay entre notas',
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
+
+    // Approved private proposal stays forbidden from export and context selection.
     const privProposal = await svc.propose({
       id: 'nota-privada-pix',
       type: 'lesson',
@@ -700,17 +888,17 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
       body: '# Privada Pix\nDeduplicação interna secreta.\n',
       provenance: [{ kind: 'handoff', ref: 'cp-1' }],
     });
-    await svc.review({
+    await signReview(svc, bob, {
       path: privProposal.path,
       decision: 'approve',
       digest: privProposal.contentDigest,
       reviewer: 'human:bob',
       note: 'Aprovada mas continua privada',
     });
-    // Export strictly refuses private notes even when approved and deduplicates repeated paths.
     await expect(svc.export({ paths: [privProposal.path] })).rejects.toThrow(/private/i);
     const exported = await svc.export({ paths: [proposal.path, proposal.path] });
     expect(exported.notes.map((n) => n.path)).toEqual([proposal.path]);
+    expect(exported.vaultId).toBe(init.vaultId);
     expect(exported.budgetScope).toBe('full-json-response');
     expect(JSON.stringify(exported, null, 2).length).toBeLessThanOrEqual(exported.maxChars);
 
@@ -722,16 +910,19 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
     writeFileSync(noteFile, noteText + '\nEdição externa sem nova revisão.\n');
     const idxStale = await svc.index();
     expect(idxStale.notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe('stale');
-    const searchStale = await svc.search({ query: 'deduplicação Pix' });
-    expect(searchStale.results.some((r) => r.path === proposal.path)).toBe(false);
+    expect(
+      (await svc.search({ query: 'deduplicação Pix' })).results.some(
+        (r) => r.path === proposal.path
+      )
+    ).toBe(false);
     await expect(svc.export({ paths: [proposal.path] })).rejects.toThrow(/stale|approved/i);
     const ctxStale = await svc.selectForContext({ task: 'deduplicação Pix fila' });
     expect(ctxStale.passages).toHaveLength(0);
     expect(ctxStale.omitted.stale).toBe(1);
 
-    // Revocation transitions latest status to revoked and removes from default search.
+    // Revocation links previousReceiptId to sequence 1 and advances sequence to 2.
     const newSha = idxStale.notes.find((n) => n.path === proposal.path)!.sha256;
-    const revoked = await svc.review({
+    const { result: revoked } = await signReview(svc, bob, {
       path: proposal.path,
       decision: 'revoke',
       digest: newSha,
@@ -740,10 +931,59 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
     });
     expect(revoked.reviewStatus).toBe('revoked');
     expect(revoked.receipt.sequence).toBe(2);
-    const idxRevoked = await svc.index();
-    expect(idxRevoked.notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe('revoked');
-    const searchRevoked = await svc.search({ query: 'deduplicação Pix' });
-    expect(searchRevoked.results.some((r) => r.path === proposal.path)).toBe(false);
+    expect(revoked.receipt.previousReceiptId).toBe(approved.receipt.id);
+
+    // Replaying sequence 1 approve signature at sequence 3 fails.
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: newSha,
+        reviewer: 'human:bob',
+        signature: approveSig,
+        note: 'Replay após revogação',
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
+
+    // Tampering with a stored receipt fails closed on index, search, review, export and selectForContext.
+    const reviewsDir = join(
+      ctx.workspace.storage.base,
+      ...ctx.workspace.storage.prefix,
+      'knowledge',
+      'v1',
+      'reviews'
+    );
+    const targetReceiptFile = join(reviewsDir, `${approved.receipt.id}.json`);
+    const originalReceiptJson = readFileSync(targetReceiptFile, 'utf8');
+    const tampered = JSON.parse(originalReceiptJson);
+    tampered.decision = 'reject';
+    writeFileSync(targetReceiptFile, JSON.stringify(tampered) + '\n', { mode: 0o600 });
+
+    await expect(svc.index()).rejects.toThrow(/tampered|invalid|challenge|signature/i);
+    await expect(svc.search({ query: 'deduplicação' })).rejects.toThrow(
+      /tampered|invalid|challenge|signature/i
+    );
+    await expect(svc.export()).rejects.toThrow(/tampered|invalid|challenge|signature/i);
+    await expect(svc.selectForContext({ task: 'deduplicação' })).rejects.toThrow(
+      /tampered|invalid|challenge|signature/i
+    );
+    await expect(
+      svc.reviewChallenge({
+        path: proposal.path,
+        decision: 'approve',
+        digest: newSha,
+        reviewer: 'human:bob',
+      })
+    ).rejects.toThrow(/tampered|invalid|challenge|signature/i);
+
+    // Restore receipt, then delete sequence 1 to verify broken chain detection fails closed.
+    writeFileSync(targetReceiptFile, originalReceiptJson, { mode: 0o600 });
+    rmSync(targetReceiptFile);
+    await expect(svc.index()).rejects.toThrow(/chain/i);
+    writeFileSync(targetReceiptFile, originalReceiptJson, { mode: 0o600 });
+    expect((await svc.index()).notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe(
+      'revoked'
+    );
   });
 
   it('orders same-millisecond approve and revoke receipts deterministically by sequence', async () => {
@@ -755,19 +995,11 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
     mkdirSync(project);
     mkdirSync(stateHome);
 
+    const bob = makeEd25519Keypair();
     const fixedNow = () => '2026-12-28T12:00:00.000Z';
-    const ctx = await connectKnowledge(project, stateHome);
-    const svc = new KnowledgeService(
-      ctx.configStore,
-      ctx.vaultGateway,
-      ctx.projectId,
-      fixedNow,
-      ctx.proposalStore,
-      ctx.reviewStore,
-      ctx.newId,
-      ctx.worktreeId
-    );
+    const { svc } = await createService(project, stateHome, fixedNow);
     await svc.init({ vaultPath: vault, namespace: 'seq-proj' });
+    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
     const prop = await svc.propose({
       id: 'adr-seq-order',
       type: 'decision',
@@ -780,14 +1012,14 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
       provenance: [{ kind: 'git', ref: 'HEAD' }],
     });
 
-    const approved = await svc.review({
+    const { result: approved } = await signReview(svc, bob, {
       path: prop.path,
       decision: 'approve',
       digest: prop.contentDigest,
       reviewer: 'human:bob',
       note: 'Primeira revisão',
     });
-    const revoked = await svc.review({
+    const { result: revoked } = await signReview(svc, bob, {
       path: prop.path,
       decision: 'revoke',
       digest: prop.contentDigest,
@@ -797,8 +1029,329 @@ describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)
 
     expect(approved.receipt.sequence).toBe(1);
     expect(revoked.receipt.sequence).toBe(2);
+    expect(revoked.receipt.previousReceiptId).toBe(approved.receipt.id);
     expect(approved.receipt.recordedAt).toBe(revoked.receipt.recordedAt);
-    const idx = await svc.index();
-    expect(idx.notes.find((n) => n.path === prop.path)?.reviewStatus).toBe('revoked');
+    expect((await svc.index()).notes.find((n) => n.path === prop.path)?.reviewStatus).toBe(
+      'revoked'
+    );
+  });
+
+  it('invalidates approvals on vault switch and rejects replaying vault 1 signatures in vault 2', async () => {
+    const base = tempDir('kyn-knowledge-vault-switch-');
+    const vault1 = join(base, 'vault-1');
+    const vault2 = join(base, 'vault-2');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault1);
+    mkdirSync(vault2);
+    mkdirSync(project);
+    mkdirSync(stateHome);
+
+    const bob = makeEd25519Keypair();
+    const { svc } = await createService(project, stateHome);
+    const init1 = await svc.init({ vaultPath: vault1, namespace: 'switch-proj' });
+    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
+
+    const prop = await svc.propose({
+      id: 'adr-vault-bound',
+      type: 'decision',
+      title: 'Vinculada ao vault',
+      visibility: 'project',
+      author: 'human:alice',
+      authorRole: 'human',
+      summary: 'Aprovação vale somente no vault 1.',
+      body: '# Vinculada ao vault\nConteúdo idêntico em dois vaults.\n',
+      provenance: [{ kind: 'git', ref: 'HEAD' }],
+    });
+    const { signature: v1Sig } = await signReview(svc, bob, {
+      path: prop.path,
+      decision: 'approve',
+      digest: prop.contentDigest,
+      reviewer: 'human:bob',
+      note: 'Aprovada no vault 1',
+    });
+    expect((await svc.index()).notes.find((n) => n.path === prop.path)?.reviewStatus).toBe(
+      'approved'
+    );
+
+    // Switch to vault 2 with byte-identical note file.
+    const init2 = await svc.init({ vaultPath: vault2, namespace: 'switch-proj', update: true });
+    expect(init2.vaultId).not.toBe(init1.vaultId);
+    writeFileSync(
+      join(init2.corpusRoot, prop.path),
+      readFileSync(join(init1.corpusRoot, prop.path), 'utf8')
+    );
+
+    expect((await svc.index()).notes.find((n) => n.path === prop.path)?.reviewStatus).toBe(
+      'unreviewed'
+    );
+    await expect(svc.export({ paths: [prop.path] })).rejects.toThrow(/approved/i);
+    expect((await svc.selectForContext({ task: 'vinculada vault' })).passages).toHaveLength(0);
+
+    // Register the copied proposal inside vault 2 so the replay reaches signature verification.
+    expect((await svc.recoverOrphanProposals()).recovered.map((r) => r.path)).toEqual([prop.path]);
+
+    // Replaying vault 1's signature against vault 2 fails!
+    await expect(
+      svc.review({
+        path: prop.path,
+        decision: 'approve',
+        digest: prop.contentDigest,
+        reviewer: 'human:bob',
+        signature: v1Sig,
+        note: 'Replay cross-vault',
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
+  });
+
+  it('serializes concurrent reviews across two Git worktrees atomically via deterministic sequence slot', async () => {
+    const base = tempDir('kyn-knowledge-race-');
+    const vault = join(base, 'vault');
+    const repo = join(base, 'repo');
+    const workerB = join(base, 'worker-b');
+    mkdirSync(vault);
+    mkdirSync(repo);
+
+    execFileSync('git', ['-C', repo, 'init', '-b', 'main']);
+    writeFileSync(join(repo, 'README.md'), '# Race test\n');
+    execFileSync('git', ['-C', repo, 'add', '.']);
+    execFileSync('git', [
+      '-C',
+      repo,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-m',
+      'init',
+    ]);
+    execFileSync('git', ['-C', repo, 'worktree', 'add', '-b', 'worker-b', workerB]);
+
+    const bob = makeEd25519Keypair();
+    const carol = makeEd25519Keypair();
+    const { svc: svcA } = await createService(repo);
+    const { svc: svcB } = await createService(workerB);
+
+    await svcA.init({ vaultPath: vault, namespace: 'race-proj' });
+    await svcA.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
+    await svcA.registerReviewer({ reviewer: 'human:carol', publicKey: carol.publicKeyDerBase64 });
+
+    const prop = await svcA.propose({
+      id: 'adr-concorrencia',
+      type: 'decision',
+      title: 'Concorrência de revisão',
+      visibility: 'project',
+      author: 'human:alice',
+      authorRole: 'human',
+      summary: 'Garantir atomicidade entre worktrees.',
+      body: '# Concorrência\nSem colisão de sequência.\n',
+      provenance: [{ kind: 'git', ref: 'HEAD' }],
+    });
+
+    const chBob = await svcA.reviewChallenge({
+      path: prop.path,
+      decision: 'approve',
+      digest: prop.contentDigest,
+      reviewer: 'human:bob',
+    });
+    const chCarol = await svcB.reviewChallenge({
+      path: prop.path,
+      decision: 'reject',
+      digest: prop.contentDigest,
+      reviewer: 'human:carol',
+    });
+    expect(chBob.sequence).toBe(1);
+    expect(chCarol.sequence).toBe(1);
+
+    const outcomes = await Promise.allSettled([
+      svcA.review({
+        path: prop.path,
+        decision: 'approve',
+        digest: prop.contentDigest,
+        reviewer: 'human:bob',
+        signature: bob.signChallenge(chBob.challenge),
+        note: 'Bob concorrente',
+      }),
+      svcB.review({
+        path: prop.path,
+        decision: 'reject',
+        digest: prop.contentDigest,
+        reviewer: 'human:carol',
+        signature: carol.signChallenge(chCarol.challenge),
+        note: 'Carol concorrente',
+      }),
+    ]);
+
+    const fulfilled = outcomes.filter((o) => o.status === 'fulfilled');
+    const rejected = outcomes.filter((o) => o.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason.message).toMatch(/concurrent|conflict/i);
+
+    const winner = (fulfilled[0] as PromiseFulfilledResult<Awaited<ReturnType<typeof svcA.review>>>)
+      .value;
+    const loserReviewer = winner.receipt.reviewer === 'human:bob' ? 'human:carol' : 'human:bob';
+    const loserKey = loserReviewer === 'human:bob' ? bob : carol;
+    const loserSvc = loserReviewer === 'human:bob' ? svcA : svcB;
+    const loserDecision = loserReviewer === 'human:bob' ? 'approve' : 'reject';
+
+    // Refreshing challenge advances atomically to sequence 2 linked to winner.
+    const { result: second } = await signReview(loserSvc, loserKey, {
+      path: prop.path,
+      decision: loserDecision,
+      digest: prop.contentDigest,
+      reviewer: loserReviewer,
+      note: 'Retry após conflito',
+    });
+    expect(second.receipt.sequence).toBe(2);
+    expect(second.receipt.previousReceiptId).toBe(winner.receipt.id);
+  });
+
+  it('rolls back failed proposal writes and safely recovers orphan proposals without overwriting', async () => {
+    const base = tempDir('kyn-knowledge-orphan-');
+    const vault = join(base, 'vault');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault);
+    mkdirSync(project);
+    mkdirSync(stateHome);
+
+    const bob = makeEd25519Keypair();
+    const { ctx, svc } = await createService(project, stateHome);
+    const init = await svc.init({ vaultPath: vault, namespace: 'orphan-proj' });
+    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
+
+    // Case 1: store append fails -> automatic rollback removes the written file so no orphan remains.
+    const failingStore = {
+      list: () => ctx.proposalStore.list(),
+      append: async (_record: KnowledgeProposalRecord) => {
+        throw new Error('simulated_store_failure');
+      },
+    };
+    const failingSvc = new KnowledgeService(
+      ctx.configStore,
+      ctx.vaultGateway,
+      ctx.projectId,
+      ctx.now,
+      failingStore,
+      ctx.reviewStore,
+      ctx.newId,
+      ctx.worktreeId,
+      ctx.reviewerStore,
+      ctx.signatures,
+      ctx.hash,
+      ctx.stableId
+    );
+    await expect(
+      failingSvc.propose({
+        id: 'adr-rollback',
+        type: 'decision',
+        title: 'Rollback automático',
+        visibility: 'project',
+        author: 'human:alice',
+        authorRole: 'human',
+        summary: 'Deve remover arquivo se recibo falhar.',
+        body: '# Rollback\nLimpar nota sem recibo.\n',
+        provenance: [{ kind: 'git', ref: 'HEAD' }],
+      })
+    ).rejects.toThrow(/simulated_store_failure/);
+    expect(existsSync(join(init.corpusRoot, 'propostas', 'adr-rollback.md'))).toBe(false);
+
+    // Case 2: crash leaves orphan file on disk without proposal receipt.
+    const orphanDraft = {
+      id: 'adr-orphan-crash',
+      type: 'decision' as const,
+      title: 'Órfã por crash',
+      visibility: 'project' as const,
+      author: 'human:alice',
+      authorRole: 'human' as const,
+      summary: 'Gravada antes de queda do processo.',
+      body: '# Órfã\nRecuperar com segurança.\n',
+      tags: ['resiliencia'],
+      provenance: [{ kind: 'git', ref: 'HEAD' }],
+    };
+    const orphanMd = [
+      '---',
+      'schemaVersion: 1',
+      'id: adr-orphan-crash',
+      'projectId: orphan-proj',
+      'type: decision',
+      'status: proposed',
+      'visibility: project',
+      'title: "Órfã por crash"',
+      'author: "human:alice"',
+      'authorRole: human',
+      'tags:',
+      '  - "resiliencia"',
+      'provenance:',
+      '  - kind: git',
+      '    ref: "HEAD"',
+      '---',
+      '',
+      'Gravada antes de queda do processo.',
+      '',
+      '# Órfã',
+      'Recuperar com segurança.',
+      '',
+    ].join('\n');
+    const written = await ctx.vaultGateway.writeProposalNote(
+      init,
+      'propostas/adr-orphan-crash.md',
+      orphanMd
+    );
+
+    // Review refuses unrecovered orphan proposal.
+    await expect(
+      svc.reviewChallenge({
+        path: 'propostas/adr-orphan-crash.md',
+        decision: 'approve',
+        digest: written.sha256,
+        reviewer: 'human:bob',
+      })
+    ).rejects.toThrow(/orphan/i);
+
+    // Retrying propose with DIFFERENT content refuses without overwriting.
+    await expect(svc.propose({ ...orphanDraft, body: '# Conteúdo diferente\n' })).rejects.toThrow(
+      /different content/i
+    );
+    expect(readFileSync(join(init.corpusRoot, 'propostas/adr-orphan-crash.md'), 'utf8')).toBe(
+      orphanMd
+    );
+
+    // Exact-content retry of propose safely recovers the identical orphan.
+    const retried = await svc.propose(orphanDraft);
+    expect(retried.recoveredOrphan).toBe(true);
+    expect(retried.reviewStatus).toBe('unreviewed');
+
+    // Case 3: explicit recoverOrphanProposals dry-run + recovery on another orphan.
+    const orphan2Path = 'propostas/adr-orphan-cmd.md';
+    await ctx.vaultGateway.writeProposalNote(
+      init,
+      orphan2Path,
+      orphanMd.replaceAll('adr-orphan-crash', 'adr-orphan-cmd')
+    );
+    const dry = await svc.recoverOrphanProposals({ dryRun: true });
+    expect(dry.orphans.map((o) => o.path)).toEqual([orphan2Path]);
+    expect(dry.recovered).toHaveLength(0);
+    expect(readdirSync(join(init.corpusRoot, 'propostas')).sort()).toEqual([
+      'adr-orphan-cmd.md',
+      'adr-orphan-crash.md',
+    ]);
+
+    const applied = await svc.recoverOrphanProposals();
+    expect(applied.recovered.map((r) => r.path)).toEqual([orphan2Path]);
+    expect((await svc.recoverOrphanProposals()).recovered).toHaveLength(0);
+
+    // Once recovered, independent review succeeds.
+    const orphan2Sha = applied.recovered[0].contentDigest;
+    const { result: approved } = await signReview(svc, bob, {
+      path: orphan2Path,
+      decision: 'approve',
+      digest: orphan2Sha,
+      reviewer: 'human:bob',
+      note: 'Aprovada após recuperação segura',
+    });
+    expect(approved.reviewStatus).toBe('approved');
   });
 });

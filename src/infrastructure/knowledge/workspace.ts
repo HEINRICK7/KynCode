@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
-import { link, lstat, mkdir, open, readdir, realpath, rename, rm } from 'node:fs/promises';
+import { link, lstat, mkdir, open, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import type {
   KnowledgeConfigStore,
@@ -15,6 +15,7 @@ import {
   validateKnowledgeNamespaceOwner,
   validateKnowledgeRelativePath,
   validateKnowledgeReviewReceipt,
+  validateKnowledgeReviewerBinding,
   validateProposalRecord,
   type KnowledgeConfig,
   type KnowledgeIssue,
@@ -22,12 +23,15 @@ import {
   type KnowledgeNoteInput,
   type KnowledgeProposalRecord,
   type KnowledgeReviewReceipt,
+  type KnowledgeReviewerBinding,
   type KnowledgeScanLimitReached,
   type KnowledgeScanLimits,
 } from '../../domain/knowledge/model.js';
 import { identifier } from '../../domain/shared/record-validation.js';
 import { openMemoryWorkspace } from '../memory/workspace.js';
+import { ed25519Verifier } from '../runtime/workspace.js';
 import { FileRecordRepository } from '../storage/file-record-repository.js';
+import { hashRecord, stableRecordId } from '../storage/stable-id.js';
 import { readSafeFile } from '../workspace/git-files.js';
 
 function isMissing(error: unknown): boolean {
@@ -104,9 +108,22 @@ class FileKnowledgeConfigStore implements KnowledgeConfigStore {
       if (process.platform !== 'win32' && (opened.mode & 0o077) !== 0)
         throw new Error('Knowledge configuration file is not private.');
       const buffer = await handle.readFile();
-      return validateKnowledgeConfig(
-        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer))
-      );
+      const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer)) as Record<
+        string,
+        unknown
+      >;
+      if (raw && typeof raw === 'object' && !Array.isArray(raw) && !Object.hasOwn(raw, 'vaultId')) {
+        // Legacy v0.9.0 config compatibility: derive deterministic vaultId from immutable identity fields.
+        raw.vaultId = hashRecord([
+          'kyncode:knowledge-vault:v1',
+          raw.projectId,
+          raw.namespace,
+          raw.vaultRoot,
+          raw.corpusRoot,
+          raw.createdAt,
+        ]);
+      }
+      return validateKnowledgeConfig(raw);
     } finally {
       await handle.close();
     }
@@ -194,12 +211,31 @@ async function readOwnerFile(corpusRoot: string): Promise<KnowledgeNamespaceOwne
   }
 }
 
+function legacyOwnerVaultId(
+  owner: KnowledgeNamespaceOwner,
+  vaultRoot: string,
+  corpusRoot: string
+): string {
+  return (
+    owner.vaultId ??
+    hashRecord([
+      'kyncode:knowledge-vault:v1',
+      owner.projectId,
+      owner.namespace,
+      vaultRoot,
+      corpusRoot,
+      owner.claimedAt,
+    ])
+  );
+}
+
 async function claimNamespaceOwner(
+  vaultRoot: string,
   corpusRoot: string,
   projectId: string,
   namespace: string,
   now: string
-): Promise<void> {
+): Promise<string> {
   const existing = await readOwnerFile(corpusRoot);
   if (existing) {
     if (existing.projectId !== projectId || existing.namespace !== namespace) {
@@ -207,12 +243,22 @@ async function claimNamespaceOwner(
         'Knowledge namespace is already owned by another project; choose a distinct --namespace.'
       );
     }
-    return;
+    return legacyOwnerVaultId(existing, vaultRoot, corpusRoot);
   }
+  const vaultId = hashRecord([
+    'kyncode:knowledge-vault:v1',
+    projectId,
+    namespace,
+    vaultRoot,
+    corpusRoot,
+    now,
+    randomUUID(),
+  ]);
   const owner = validateKnowledgeNamespaceOwner({
     schemaVersion: 1,
     projectId,
     namespace,
+    vaultId,
     claimedAt: now,
   });
   const target = join(corpusRoot, KNOWLEDGE_OWNER_FILENAME);
@@ -228,6 +274,7 @@ async function claimNamespaceOwner(
     try {
       // Atomic create-only link prevents two concurrent projects from claiming one namespace.
       await link(temp, target);
+      return vaultId;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
         const winner = await readOwnerFile(corpusRoot);
@@ -236,7 +283,7 @@ async function claimNamespaceOwner(
             'Knowledge namespace is already owned by another project; choose a distinct --namespace.'
           );
         }
-        return;
+        return legacyOwnerVaultId(winner, vaultRoot, corpusRoot);
       }
       throw error;
     }
@@ -246,13 +293,18 @@ async function claimNamespaceOwner(
 }
 
 async function verifyNamespaceOwner(
+  vaultRoot: string,
   corpusRoot: string,
   projectId: string,
-  namespace: string
+  namespace: string,
+  expectedVaultId: string
 ): Promise<void> {
   const owner = await readOwnerFile(corpusRoot);
   if (!owner || owner.projectId !== projectId || owner.namespace !== namespace) {
     throw new Error('Knowledge namespace ownership mismatch or missing owner marker.');
+  }
+  if (legacyOwnerVaultId(owner, vaultRoot, corpusRoot) !== expectedVaultId) {
+    throw new Error('Knowledge vault identity mismatch; re-initialize explicitly with --update.');
   }
 }
 
@@ -289,14 +341,14 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
       throw new Error('Resolved knowledge corpus escapes the selected vault root.');
 
     // Verify or claim exclusive namespace ownership before touching category directories.
-    await claimNamespaceOwner(corpusRoot, projectId, namespace, now);
+    const vaultId = await claimNamespaceOwner(vaultRoot, corpusRoot, projectId, namespace, now);
 
     for (const category of KNOWLEDGE_CATEGORIES) {
       const dir = await ensureChildDir(corpusRoot, category);
       if (dir.created) createdDirectories.push(dir.path);
     }
 
-    return { vaultRoot, corpusRoot, createdDirectories };
+    return { vaultRoot, corpusRoot, vaultId, createdDirectories };
   }
 
   async readCorpus(config: KnowledgeConfig): Promise<KnowledgeReadResult> {
@@ -311,7 +363,13 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
     if (!insideBase(vaultRoot, corpusRoot) || corpusRoot !== config.corpusRoot)
       throw new Error('Knowledge corpus root escapes or no longer matches the configured vault.');
 
-    await verifyNamespaceOwner(corpusRoot, config.projectId, config.namespace);
+    await verifyNamespaceOwner(
+      vaultRoot,
+      corpusRoot,
+      config.projectId,
+      config.namespace,
+      config.vaultId
+    );
 
     const notes: KnowledgeNoteInput[] = [];
     const rejected: KnowledgeIssue[] = [];
@@ -457,7 +515,13 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
     const corpusRoot = await realpath(config.corpusRoot);
     if (!insideBase(vaultRoot, corpusRoot) || corpusRoot !== config.corpusRoot)
       throw new Error('Knowledge corpus root escapes or no longer matches the configured vault.');
-    await verifyNamespaceOwner(corpusRoot, config.projectId, config.namespace);
+    await verifyNamespaceOwner(
+      vaultRoot,
+      corpusRoot,
+      config.projectId,
+      config.namespace,
+      config.vaultId
+    );
 
     const proposalsDir = await ensureChildDir(corpusRoot, 'propostas');
     const fileName = safePath.slice('propostas/'.length);
@@ -489,6 +553,78 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
       sha256: createHash('sha256').update(bytes).digest('hex'),
       bytes: bytes.length,
     };
+  }
+
+  private async verifyProposalPath(config: KnowledgeConfig, relativePath: string) {
+    const safePath = validateKnowledgeRelativePath(relativePath);
+    if (!safePath.startsWith('propostas/') || safePath.split('/').length !== 2) {
+      throw new Error('Proposal notes must be direct children of propostas/.');
+    }
+    const vaultStat = await lstat(config.vaultRoot);
+    if (vaultStat.isSymbolicLink() || !vaultStat.isDirectory())
+      throw new Error('Knowledge vault root is unavailable or became a symlink.');
+    const vaultRoot = await realpath(config.vaultRoot);
+    if (vaultRoot !== config.vaultRoot)
+      throw new Error('Knowledge vault root changed target; re-initialize explicitly.');
+    await assertNoSymlinkPath(vaultRoot, config.corpusRoot);
+    const corpusRoot = await realpath(config.corpusRoot);
+    if (!insideBase(vaultRoot, corpusRoot) || corpusRoot !== config.corpusRoot)
+      throw new Error('Knowledge corpus root escapes or no longer matches the configured vault.');
+    await verifyNamespaceOwner(
+      vaultRoot,
+      corpusRoot,
+      config.projectId,
+      config.namespace,
+      config.vaultId
+    );
+    return { corpusRoot, safePath };
+  }
+
+  async readProposalNote(
+    config: KnowledgeConfig,
+    relativePath: string
+  ): Promise<{ content: string; sha256: string; bytes: number } | null> {
+    const { corpusRoot, safePath } = await this.verifyProposalPath(config, relativePath);
+    const target = join(corpusRoot, safePath);
+    let stat;
+    try {
+      stat = await lstat(target);
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+    if (stat.isSymbolicLink() || !stat.isFile())
+      throw new Error('Proposal note path is not a safe regular file.');
+    const bytes = await readSafeFile(corpusRoot, safePath, KNOWLEDGE_LIMITS.maxNoteBytes);
+    if (bytes.includes(0)) throw new Error('Proposal note is binary or invalid UTF-8.');
+    const content = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return {
+      content,
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      bytes: bytes.length,
+    };
+  }
+
+  async removeUnrecordedProposalNote(
+    config: KnowledgeConfig,
+    relativePath: string,
+    expectedSha256: string
+  ): Promise<boolean> {
+    const { corpusRoot, safePath } = await this.verifyProposalPath(config, relativePath);
+    const target = join(corpusRoot, safePath);
+    let stat;
+    try {
+      stat = await lstat(target);
+    } catch (error) {
+      if (isMissing(error)) return false;
+      throw error;
+    }
+    if (stat.isSymbolicLink() || !stat.isFile()) return false;
+    const bytes = await readSafeFile(corpusRoot, safePath, KNOWLEDGE_LIMITS.maxNoteBytes);
+    const actualSha = createHash('sha256').update(bytes).digest('hex');
+    if (actualSha !== expectedSha256) return false;
+    await unlink(target);
+    return true;
   }
 }
 
@@ -523,7 +659,18 @@ export async function connectKnowledge(
       16_384,
       workspace.storage.createBase
     ),
+    reviewerStore: new FileRecordRepository<KnowledgeReviewerBinding>(
+      workspace.storage.base,
+      [...workspace.storage.prefix, 'knowledge', 'v1', 'reviewers'],
+      validateKnowledgeReviewerBinding,
+      'knowledge reviewer',
+      16_384,
+      workspace.storage.createBase
+    ),
     vaultGateway: new LocalKnowledgeVaultGateway(scanLimits),
+    signatures: ed25519Verifier,
+    hash: hashRecord,
+    stableId: stableRecordId,
     newId: randomUUID,
     now: () => new Date().toISOString(),
   };
