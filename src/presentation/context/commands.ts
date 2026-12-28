@@ -113,7 +113,8 @@ export function registerContextCommands(program: Command): void {
             ctx.stableId,
             ctx.authorityStore,
             ctx.headStore,
-            ctx.anchorGateway
+            ctx.anchorGateway,
+            ctx.legacyV1Inspector
           );
           const selectedKnowledge = await knowledge.selectForContext({
             task,

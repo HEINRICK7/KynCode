@@ -218,7 +218,9 @@ try {
   // Configure independent trust authority (public key only).
   const authInfo = json(projectA, ['knowledge', 'authority', 'init', '--public-key', authPubFile]);
   assert.equal(authInfo.projectId, initA.projectId);
-  assert.equal(json(projectA, ['knowledge', 'authority', 'show']).configured, true);
+  const authShow = json(projectA, ['knowledge', 'authority', 'show']);
+  assert.equal(authShow.configured, true);
+  assert.deepEqual(authShow.legacyV1, { reviewers: 0, reviews: 0, autoTrusted: false });
 
   // Refuse private PEM when enrolling reviewers.
   assert.match(
@@ -752,7 +754,7 @@ try {
 
   // Tampered receipt note (justificativa) on disk blocks export and review fail-closed.
   const commonDir = resolve(projectA, git(projectA, 'rev-parse', '--git-common-dir'));
-  const receiptPath = join(commonDir, 'kyncode', 'knowledge', 'v1', 'reviews', `${approved.receipt.id}.json`);
+  const receiptPath = join(commonDir, 'kyncode', 'knowledge', 'v2', 'reviews', `${approved.receipt.id}.json`);
   const receiptOrig = readFileSync(receiptPath, 'utf8');
   const receiptTampered = JSON.parse(receiptOrig);
   receiptTampered.note = 'justificativa adulterada';

@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import {
   existsSync,
   mkdtempSync,
@@ -57,7 +57,8 @@ async function createService(project: string, stateHome?: string, now?: () => st
       ctx.stableId,
       ctx.authorityStore,
       ctx.headStore,
-      ctx.anchorGateway
+      ctx.anchorGateway,
+      ctx.legacyV1Inspector
     ),
   };
 }
@@ -1012,7 +1013,7 @@ describe('Knowledge Engine governance v0.10.1 (authority, full metadata signing,
       ctx.workspace.storage.base,
       ...ctx.workspace.storage.prefix,
       'knowledge',
-      'v1'
+      'v2'
     );
     const reviewsDir = join(storageRoot, 'reviews');
     const headsDir = join(storageRoot, 'heads');
@@ -1446,5 +1447,138 @@ describe('Knowledge Engine governance v0.10.1 (authority, full metadata signing,
       note: 'Aprovada após recuperação segura',
     });
     expect(approved.reviewStatus).toBe('approved');
+  });
+
+  it('preserves legacy v0.10.0 knowledge/v1 reviewer and review records without auto-trusting them', async () => {
+    const base = tempDir('kyn-knowledge-mig-v010-');
+    const vault = join(base, 'vault');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault);
+    mkdirSync(project);
+    mkdirSync(stateHome);
+    execFileSync('git', ['-C', project, 'init', '-b', 'main']);
+
+    const { ctx, svc } = await createService(project, stateHome);
+    const init = await svc.init({ vaultPath: vault, namespace: 'legacy-proj' });
+    const noteRel = 'decisoes/adr-legacy.md';
+    const noteBody = '# ADR legado v0.10.0\n\nDecisao registrada antes da v0.10.1.\n';
+    writeFileSync(join(init.corpusRoot, noteRel), noteBody);
+    const noteSha = createHash('sha256').update(Buffer.from(noteBody, 'utf8')).digest('hex');
+
+    const bob = makeEd25519Keypair();
+    const authority = makeEd25519Keypair();
+
+    // Seed real v0.10.0 records under knowledge/v1/{reviewers,reviews}/ (schemaVersion: 1).
+    const legacyBase = join(
+      ctx.workspace.storage.base,
+      ...ctx.workspace.storage.prefix,
+      'knowledge',
+      'v1'
+    );
+    const legacyReviewersDir = join(legacyBase, 'reviewers');
+    const legacyReviewsDir = join(legacyBase, 'reviews');
+    mkdirSync(legacyReviewersDir, { recursive: true, mode: 0o700 });
+    mkdirSync(legacyReviewsDir, { recursive: true, mode: 0o700 });
+
+    const legacyReviewerId = ctx.stableId('knowledge-reviewer', [ctx.projectId, 'human:bob']);
+    const legacyReviewerJson =
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          id: legacyReviewerId,
+          projectId: ctx.projectId,
+          reviewer: 'human:bob',
+          publicKey: bob.publicKeyDerBase64,
+          keyFingerprint: ctx.hash(['ed25519-spki', bob.publicKeyDerBase64]),
+          registeredAt: '2026-12-28T10:00:00.000Z',
+        },
+        null,
+        2
+      ) + '\n';
+    const legacyReviewerPath = join(legacyReviewersDir, `${legacyReviewerId}.json`);
+    writeFileSync(legacyReviewerPath, legacyReviewerJson, { mode: 0o600 });
+
+    const legacyReceiptId = ctx.stableId('knowledge-review', [
+      ctx.projectId,
+      init.vaultId,
+      noteRel,
+      1,
+    ]);
+    const legacyChallenge = ctx.hash([
+      'kyncode:knowledge-review-signature:v1',
+      ctx.projectId,
+      init.vaultId,
+      noteRel,
+      noteRel,
+      noteSha,
+      'approve',
+      'human:bob',
+      bob.publicKeyDerBase64,
+      1,
+      null,
+    ]);
+    const legacyReviewJson =
+      JSON.stringify(
+        {
+          schemaVersion: 1,
+          id: legacyReceiptId,
+          projectId: ctx.projectId,
+          vaultId: init.vaultId,
+          worktreeId: ctx.worktreeId,
+          sequence: 1,
+          previousReceiptId: null,
+          recordedAt: '2026-12-28T10:01:00.000Z',
+          path: noteRel,
+          noteId: noteRel,
+          contentDigest: noteSha,
+          decision: 'approve',
+          reviewer: 'human:bob',
+          reviewerPublicKey: bob.publicKeyDerBase64,
+          challenge: legacyChallenge,
+          signature: bob.signChallenge(legacyChallenge),
+          note: 'Legacy v0.10.0 approval',
+        },
+        null,
+        2
+      ) + '\n';
+    const legacyReviewPath = join(legacyReviewsDir, `${legacyReceiptId}.json`);
+    writeFileSync(legacyReviewPath, legacyReviewJson, { mode: 0o600 });
+
+    // Legacy v1 approval MUST NOT be treated as valid or auto-trusted.
+    const idx = await svc.index();
+    expect(idx.notes.find((n) => n.path === noteRel)?.reviewStatus).toBe('unreviewed');
+    await expect(svc.export({ paths: [noteRel] })).rejects.toThrow(/approved/i);
+    const authStatus = await svc.showAuthority();
+    expect(authStatus.legacyV1).toEqual({ reviewers: 1, reviews: 1, autoTrusted: false });
+
+    // Copying a legacy schemaVersion: 1 record into knowledge/v2/ fails closed.
+    const v2ReviewersDir = join(
+      ctx.workspace.storage.base,
+      ...ctx.workspace.storage.prefix,
+      'knowledge',
+      'v2',
+      'reviewers'
+    );
+    mkdirSync(v2ReviewersDir, { recursive: true, mode: 0o700 });
+    const rogueCopy = join(v2ReviewersDir, `${legacyReviewerId}.json`);
+    writeFileSync(rogueCopy, legacyReviewerJson, { mode: 0o600 });
+    await expect(svc.listReviewers()).rejects.toThrow(/invalid/i);
+    rmSync(rogueCopy);
+
+    // Re-enrolling under v0.10.1 trust authority + signing v2 approval succeeds and preserves v1 files byte-for-byte.
+    await svc.initAuthority({ publicKey: authority.publicKeyDerBase64, writeRepoPin: true });
+    await enrollReviewer(svc, authority, 'human:bob', bob);
+    const { result: approved } = await signReview(svc, bob, {
+      path: noteRel,
+      decision: 'approve',
+      digest: noteSha,
+      reviewer: 'human:bob',
+      note: 'Re-approved under v0.10.1 trust authority',
+    });
+    expect(approved.receipt.schemaVersion).toBe(2);
+    expect(approved.reviewStatus).toBe('approved');
+    expect(readFileSync(legacyReviewerPath, 'utf8')).toBe(legacyReviewerJson);
+    expect(readFileSync(legacyReviewPath, 'utf8')).toBe(legacyReviewJson);
   });
 });

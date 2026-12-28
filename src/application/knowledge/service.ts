@@ -68,6 +68,11 @@ export interface KnowledgeHeadAnchorGateway {
   writeAnchor(path: string, anchor: KnowledgeHeadAnchor): Promise<string>;
 }
 
+export interface KnowledgeLegacyV1Inspector {
+  countLegacyReviewers(): Promise<number>;
+  countLegacyReviews(): Promise<number>;
+}
+
 export interface KnowledgeReadResult {
   notes: KnowledgeNoteInput[];
   rejected: KnowledgeIssue[];
@@ -156,7 +161,8 @@ export class KnowledgeService {
     private readonly stableId?: (namespace: string, key: unknown) => string,
     private readonly authorityStore?: KnowledgeAuthorityStore,
     private readonly headStore?: KnowledgeRecordStore<KnowledgeLocalHighWater>,
-    private readonly anchorGateway?: KnowledgeHeadAnchorGateway
+    private readonly anchorGateway?: KnowledgeHeadAnchorGateway,
+    private readonly legacyV1Inspector?: KnowledgeLegacyV1Inspector
   ) {}
 
   private requireCryptoDeps(): {
@@ -264,10 +270,21 @@ export class KnowledgeService {
   async showAuthority() {
     const authority = await this.resolveAuthority(false);
     const repoPin = this.authorityStore ? await this.authorityStore.loadRepoPin() : null;
+    const [reviewers, reviews] = this.legacyV1Inspector
+      ? await Promise.all([
+          this.legacyV1Inspector.countLegacyReviewers(),
+          this.legacyV1Inspector.countLegacyReviews(),
+        ])
+      : [0, 0];
     return {
       configured: authority !== null,
       pinnedInRepo: repoPin !== null,
       authority,
+      legacyV1: {
+        reviewers,
+        reviews,
+        autoTrusted: false as const,
+      },
     };
   }
 
@@ -614,7 +631,7 @@ export class KnowledgeService {
       );
     }
     const binding = validateKnowledgeReviewerBinding({
-      schemaVersion: 1,
+      schemaVersion: 2,
       id: stableId('knowledge-reviewer', [this.projectId, reviewer.toLowerCase()]),
       projectId: this.projectId,
       reviewer,
@@ -1254,7 +1271,7 @@ export class KnowledgeService {
       );
     }
     const receipt = validateKnowledgeReviewReceipt({
-      schemaVersion: 1,
+      schemaVersion: 2,
       id: ctx.receiptId,
       projectId: config.projectId,
       vaultId: config.vaultId,

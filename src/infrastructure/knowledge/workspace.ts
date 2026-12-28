@@ -6,6 +6,7 @@ import type {
   KnowledgeAuthorityStore,
   KnowledgeConfigStore,
   KnowledgeHeadAnchorGateway,
+  KnowledgeLegacyV1Inspector,
   KnowledgeReadResult,
   KnowledgeVaultGateway,
 } from '../../application/knowledge/service.js';
@@ -877,12 +878,49 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
   }
 }
 
+async function countLegacyJsonRecords(
+  base: string,
+  segments: readonly string[],
+  createBase: boolean
+): Promise<number> {
+  const dir = await ensurePrivateDir(base, segments, false, createBase);
+  if (!dir) return 0;
+  const entries = (await readdir(dir)).filter((name) => name.endsWith('.json'));
+  return entries.length;
+}
+
+export function createProjectTrustAuthorityStore(workspace: {
+  root: string;
+  storage: { base: string; prefix: readonly string[]; createBase: boolean };
+}): KnowledgeAuthorityStore {
+  return new FileKnowledgeAuthorityStore(
+    workspace.storage.base,
+    [...workspace.storage.prefix, 'knowledge', 'v1'],
+    workspace.storage.createBase,
+    workspace.root
+  );
+}
+
 export async function connectKnowledge(
   projectPath: string,
   stateHome?: string,
   scanLimits?: Partial<KnowledgeScanLimits>
 ) {
   const workspace = await openMemoryWorkspace(projectPath, stateHome);
+  const legacyV1Inspector: KnowledgeLegacyV1Inspector = {
+    countLegacyReviewers: () =>
+      countLegacyJsonRecords(
+        workspace.storage.base,
+        [...workspace.storage.prefix, 'knowledge', 'v1', 'reviewers'],
+        workspace.storage.createBase
+      ),
+    countLegacyReviews: () =>
+      countLegacyJsonRecords(
+        workspace.storage.base,
+        [...workspace.storage.prefix, 'knowledge', 'v1', 'reviews'],
+        workspace.storage.createBase
+      ),
+  };
   return {
     workspace,
     projectId: workspace.scope.projectId,
@@ -902,7 +940,7 @@ export async function connectKnowledge(
     ),
     reviewStore: new FileRecordRepository<KnowledgeReviewReceipt>(
       workspace.storage.base,
-      [...workspace.storage.prefix, 'knowledge', 'v1', 'reviews'],
+      [...workspace.storage.prefix, 'knowledge', 'v2', 'reviews'],
       validateKnowledgeReviewReceipt,
       'knowledge review',
       16_384,
@@ -910,27 +948,23 @@ export async function connectKnowledge(
     ),
     reviewerStore: new FileRecordRepository<KnowledgeReviewerBinding>(
       workspace.storage.base,
-      [...workspace.storage.prefix, 'knowledge', 'v1', 'reviewers'],
+      [...workspace.storage.prefix, 'knowledge', 'v2', 'reviewers'],
       validateKnowledgeReviewerBinding,
       'knowledge reviewer',
       16_384,
       workspace.storage.createBase
     ),
-    authorityStore: new FileKnowledgeAuthorityStore(
-      workspace.storage.base,
-      [...workspace.storage.prefix, 'knowledge', 'v1'],
-      workspace.storage.createBase,
-      workspace.root
-    ),
+    authorityStore: createProjectTrustAuthorityStore(workspace),
     headStore: new FileRecordRepository<KnowledgeLocalHighWater>(
       workspace.storage.base,
-      [...workspace.storage.prefix, 'knowledge', 'v1', 'heads'],
+      [...workspace.storage.prefix, 'knowledge', 'v2', 'heads'],
       validateKnowledgeLocalHighWater,
       'knowledge high-water head',
       16_384,
       workspace.storage.createBase
     ),
     anchorGateway: new LocalHeadAnchorGateway(),
+    legacyV1Inspector,
     vaultGateway: new LocalKnowledgeVaultGateway(scanLimits),
     signatures: ed25519Verifier,
     hash: hashRecord,

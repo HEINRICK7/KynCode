@@ -233,7 +233,7 @@ export function knowledgeReviewerEnrollmentPayload(input: {
 }
 
 export interface KnowledgeReviewerBinding {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
   projectId: string;
   reviewer: string;
@@ -258,9 +258,9 @@ export function validateKnowledgeReviewerBinding(input: unknown): KnowledgeRevie
     'enrollmentSignature',
     'registeredAt',
   ]);
-  if (v.schemaVersion !== 1) throw new Error('Invalid knowledge reviewer binding schema.');
+  if (v.schemaVersion !== 2) throw new Error('Invalid knowledge reviewer binding schema.');
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: validateId(v.id),
     projectId: digest(v.projectId),
     reviewer: assertHumanReviewer(String(v.reviewer)),
@@ -476,7 +476,7 @@ export interface KnowledgeProposalRecord {
 }
 
 export interface KnowledgeReviewReceipt {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
   projectId: string;
   vaultId: string;
@@ -1103,7 +1103,7 @@ export function validateKnowledgeReviewReceipt(input: unknown): KnowledgeReviewR
     'note',
   ]);
   if (
-    v.schemaVersion !== 1 ||
+    v.schemaVersion !== 2 ||
     (v.decision !== 'approve' && v.decision !== 'reject' && v.decision !== 'revoke')
   )
     throw new Error('Invalid knowledge review receipt.');
@@ -1113,7 +1113,7 @@ export function validateKnowledgeReviewReceipt(input: unknown): KnowledgeReviewR
   if ((sequence === 1 && previousReceiptId !== null) || (sequence > 1 && !previousReceiptId))
     throw new Error('Invalid knowledge review receipt chain link.');
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: validateId(v.id),
     projectId: digest(v.projectId),
     vaultId: digest(v.vaultId),

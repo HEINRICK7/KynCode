@@ -26,7 +26,8 @@ async function serviceFor(project: string): Promise<KnowledgeService> {
     ctx.stableId,
     ctx.authorityStore,
     ctx.headStore,
-    ctx.anchorGateway
+    ctx.anchorGateway,
+    ctx.legacyV1Inspector
   );
 }
 
