@@ -3,7 +3,6 @@ import { IntelligenceService } from '../../application/intelligence/service.js';
 import { KnowledgeService } from '../../application/knowledge/service.js';
 import {
   validateKnowledgePromotionRecord,
-  type IntelligenceKnowledgeNoteMeta,
   type KnowledgePromotionRecord,
 } from '../../domain/intelligence/model.js';
 import { connectControl } from '../control/workspace.js';
@@ -31,7 +30,12 @@ export async function connectIntelligence(project: string, stateHome?: string) {
     knowledgeCtx.reviewerStore,
     knowledgeCtx.signatures,
     knowledgeCtx.hash,
-    knowledgeCtx.stableId
+    knowledgeCtx.stableId,
+    knowledgeCtx.authorityStore,
+    knowledgeCtx.headStore,
+    knowledgeCtx.anchorGateway,
+    knowledgeCtx.legacyV1Inspector,
+    knowledgeCtx.sha256Text
   );
 
   const { base, prefix, createBase } = workspace.storage;
@@ -43,44 +47,7 @@ export async function connectIntelligence(project: string, stateHome?: string) {
     harness,
     control,
     knowledge,
-    async () => {
-      const config = await knowledgeCtx.configStore.load();
-      if (!config) {
-        return {
-          vaultInitialized: false,
-          vaultId: null,
-          notes: [] as IntelligenceKnowledgeNoteMeta[],
-          privateNotesOmitted: 0,
-        };
-      }
-      const idx = await knowledge.index();
-      const corpus = await knowledgeCtx.vaultGateway.readCorpus(config);
-      const bodyByPath = new Map(corpus.notes.map((n) => [n.path, n.content]));
-      const notes: IntelligenceKnowledgeNoteMeta[] = idx.notes.map((n) => ({
-        path: n.path,
-        noteId: n.noteId,
-        title: n.title,
-        type: n.type,
-        declaredStatus: n.declaredStatus,
-        reviewStatus: n.reviewStatus,
-        reviewReceiptId: n.reviewReceiptId,
-        visibility: n.visibility,
-        isProposal: n.isProposal,
-        tags: n.tags,
-        provenance: n.provenance,
-        sha256: n.sha256,
-        bytes: n.bytes,
-        ...(n.visibility === 'project' && n.reviewStatus === 'approved'
-          ? { content: bodyByPath.get(n.path) }
-          : {}),
-      }));
-      return {
-        vaultInitialized: true,
-        vaultId: config.vaultId,
-        notes,
-        privateNotesOmitted: idx.omitted.private,
-      };
-    },
+    () => knowledge.snapshotForIntelligence(),
     {
       sha256: async (relativePath: string) => {
         try {

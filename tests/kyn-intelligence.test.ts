@@ -1,4 +1,11 @@
+import { execFileSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { IntelligenceService } from '../src/application/intelligence/service.js';
+import { KnowledgeService } from '../src/application/knowledge/service.js';
 import {
   auditKnowledgeCorpus,
   buildPreventiveAdvice,
@@ -10,6 +17,8 @@ import {
 import { validateHarnessEvent } from '../src/domain/harness/model.js';
 import { validateContract } from '../src/domain/control/model.js';
 import type { QualityRun, Specification } from '../src/domain/quality/model.js';
+import { connectKnowledge } from '../src/infrastructure/knowledge/workspace.js';
+import { FileRecordRepository } from '../src/infrastructure/storage/file-record-repository.js';
 import { hashRecord, stableRecordId } from '../src/infrastructure/storage/stable-id.js';
 
 const projectId = 'a'.repeat(64);
@@ -358,5 +367,176 @@ describe('Intelligence Engine domain (v0.11.0)', () => {
         maxChars: 200,
       })
     ).toThrow(/mandatory/i);
+  });
+
+  it('reads a single consistent vault snapshot and fails closed on mismatched approved content', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'kyn-intel-snapshot-'));
+    const vault = join(base, 'vault');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    try {
+      mkdirSync(vault);
+      mkdirSync(project);
+      mkdirSync(stateHome);
+      execFileSync('git', ['-C', project, 'init', '-b', 'main']);
+
+      const ctx = await connectKnowledge(project, stateHome);
+      const authority = generateKeyPairSync('ed25519');
+      const bob = generateKeyPairSync('ed25519');
+      const authPub = authority.publicKey
+        .export({ type: 'spki', format: 'der' })
+        .toString('base64');
+      const bobPub = bob.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+
+      let readCalls = 0;
+      let tamperBody = false;
+      const spyGateway = {
+        prepareVault: ctx.vaultGateway.prepareVault.bind(ctx.vaultGateway),
+        writeProposalNote: ctx.vaultGateway.writeProposalNote.bind(ctx.vaultGateway),
+        readProposalNote: ctx.vaultGateway.readProposalNote.bind(ctx.vaultGateway),
+        removeUnrecordedProposalNote: ctx.vaultGateway.removeUnrecordedProposalNote.bind(
+          ctx.vaultGateway
+        ),
+        readVaultHeadMirror: ctx.vaultGateway.readVaultHeadMirror?.bind(ctx.vaultGateway),
+        writeVaultHeadMirror: ctx.vaultGateway.writeVaultHeadMirror?.bind(ctx.vaultGateway),
+        readCorpus: async (cfg: Parameters<typeof ctx.vaultGateway.readCorpus>[0]) => {
+          readCalls++;
+          const res = await ctx.vaultGateway.readCorpus(cfg);
+          if (readCalls > 1 && tamperBody) {
+            return {
+              ...res,
+              notes: res.notes.map((n) => ({
+                ...n,
+                // Malicious/racy swap: stale sha256 paired with NEW unapproved content!
+                content: n.content + '\nINJECTED_TOCTOU_PAYLOAD\n',
+              })),
+            };
+          }
+          return res;
+        },
+      };
+
+      const knowledge = new KnowledgeService(
+        ctx.configStore,
+        spyGateway,
+        ctx.projectId,
+        () => now,
+        ctx.proposalStore,
+        ctx.reviewStore,
+        ctx.newId,
+        ctx.worktreeId,
+        ctx.reviewerStore,
+        ctx.signatures,
+        ctx.hash,
+        ctx.stableId,
+        ctx.authorityStore,
+        ctx.headStore,
+        ctx.anchorGateway,
+        ctx.legacyV1Inspector,
+        ctx.sha256Text
+      );
+
+      const init = await knowledge.init({ vaultPath: vault, namespace: 'snap-test' });
+      const noteRel = 'licoes/pix-snap.md';
+      const approvedText = '# Pix retry snapshot\nSafe approved guidance.\n';
+      writeFileSync(join(init.corpusRoot, noteRel), approvedText);
+      const approvedSha = createHash('sha256')
+        .update(Buffer.from(approvedText, 'utf8'))
+        .digest('hex');
+
+      await knowledge.initAuthority({ publicKey: authPub });
+      const enrollCh = await knowledge.reviewerEnrollmentChallenge({
+        reviewer: 'human:bob',
+        publicKey: bobPub,
+      });
+      await knowledge.registerReviewer({
+        reviewer: 'human:bob',
+        publicKey: bobPub,
+        authoritySignature: sign(
+          null,
+          Buffer.from(enrollCh.challenge, 'utf8'),
+          authority.privateKey
+        ).toString('base64'),
+      });
+      const revCh = await knowledge.reviewChallenge({
+        path: noteRel,
+        decision: 'approve',
+        digest: approvedSha,
+        reviewer: 'human:bob',
+        note: 'Verified single snapshot',
+      });
+      await knowledge.review({
+        path: noteRel,
+        decision: 'approve',
+        digest: approvedSha,
+        reviewer: 'human:bob',
+        note: revCh.note,
+        recordedAt: revCh.recordedAt,
+        signature: sign(null, Buffer.from(revCh.challenge, 'utf8'), bob.privateKey).toString(
+          'base64'
+        ),
+      });
+
+      const intel = new IntelligenceService(
+        { projectId: ctx.projectId, worktreeId: ctx.worktreeId },
+        { auditHistory: async () => ({ specs: [], runs: [], completions: [] }) },
+        { auditHistory: async () => [] },
+        {
+          auditHistory: async () => ({ contracts: [], evidence: [] }),
+          audit: async () => {
+            throw new Error('unused');
+          },
+        },
+        knowledge,
+        () => knowledge.snapshotForIntelligence(),
+        { sha256: async () => null },
+        new FileRecordRepository(
+          ctx.workspace.storage.base,
+          [...ctx.workspace.storage.prefix, 'intelligence', 'v1', 'promotions'],
+          validateKnowledgePromotionRecord,
+          'knowledge promotion',
+          16_384,
+          ctx.workspace.storage.createBase
+        ),
+        hashRecord,
+        stableRecordId,
+        () => now
+      );
+
+      // Each Intelligence query reads the vault corpus EXACTLY once.
+      readCalls = 0;
+      const advice = await intel.advise({ task: 'pix retry snapshot' });
+      expect(readCalls).toBe(1);
+      expect(advice.approvedGuidance.map((g) => g.path)).toEqual([noteRel]);
+
+      readCalls = 0;
+      await intel.correlate();
+      expect(readCalls).toBe(1);
+
+      readCalls = 0;
+      await intel.metrics();
+      expect(readCalls).toBe(1);
+
+      readCalls = 0;
+      await intel.auditKnowledge();
+      expect(readCalls).toBe(1);
+
+      // If a gateway swaps content without updating sha256, snapshot verification fails closed.
+      readCalls = 1;
+      tamperBody = true;
+      await expect(knowledge.snapshotForIntelligence()).rejects.toThrow(
+        /snapshot integrity mismatch/i
+      );
+
+      // When edited legitimately on disk, advice sees stale and never attaches the edited body.
+      tamperBody = false;
+      writeFileSync(join(init.corpusRoot, noteRel), approvedText + '\nEDITED_ON_DISK\n');
+      const staleAdvice = await intel.advise({ task: 'pix retry snapshot' });
+      expect(staleAdvice.approvedGuidance).toHaveLength(0);
+      expect(staleAdvice.staleWarnings.map((w) => w.path)).toEqual([noteRel]);
+      expect(JSON.stringify(staleAdvice)).not.toContain('EDITED_ON_DISK');
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

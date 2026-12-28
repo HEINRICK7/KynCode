@@ -85,6 +85,35 @@ kyn spec status SPEC_ID
 
 Replace `REVIEWED_DIGEST` with the plan's `approvalDigest`, and `RUN_ID` with the returned run ID. The final status should be `done`. If you edit the test afterward, the prior completion is stale; a new reviewed run is required. The example test demonstrates the mechanism, not a production deduplication implementation.
 
-## 4. Next steps with an agent
+## 4. Knowledge, Learning and Intelligence (v0.11.0)
+
+With an explicit local Obsidian-compatible vault outside Git and external Ed25519 public keys (keep private keys outside agent access):
+
+```bash
+kyn knowledge init --vault /path/to/obsidian-vault --namespace my-project
+kyn knowledge authority init --public-key /path/to/authority.pub.pem --write-policy
+
+# Enroll a human reviewer for both Knowledge and Learning under the SAME trust authority
+kyn knowledge reviewer challenge --reviewer human:lead --public-key /path/to/lead.pub.pem --json
+kyn knowledge reviewer add --reviewer human:lead --public-key /path/to/lead.pub.pem --authority-signature k-enroll.sig
+kyn learning reviewer challenge --reviewer human:lead --public-key /path/to/lead.pub.pem --json
+kyn learning reviewer add --reviewer human:lead --public-key /path/to/lead.pub.pem --authority-signature l-enroll.sig
+
+# Detect recurring verified failures, promote deduplicated proposals and advise before coding
+kyn learning correlate --workflow demo
+kyn learning metrics --workflow demo
+kyn learning promote PATTERN_ID --workflow demo
+kyn knowledge review-challenge propostas/NOTE.md --decision approve --digest SHA256 --reviewer human:lead --note "Verified receipts" --json
+kyn knowledge review propostas/NOTE.md --decision approve --digest SHA256 --reviewer human:lead --note "Verified receipts" --recorded-at ISO_UTC --signature review.sig
+kyn knowledge head challenge --json
+kyn knowledge head anchor --signature anchor.sig --anchored-at ISO_UTC --out /outside/head-anchor.json --pin
+kyn learning advise --task "Deduplicate events" --workflow demo --max-chars 8000
+kyn prepare --task "Deduplicate events" --include-knowledge --json
+kyn knowledge audit
+```
+
+See [Knowledge Engine](kyncode/knowledge.md), [Learning Engine](kyncode/learning.md) and [Intelligence Engine](kyncode/intelligence.md) for full contracts and local-environment limits.
+
+## 5. Next steps with an agent
 
 In a real project, adapt the policy, scope and gates to your stack. Use [Orca integration](kyncode/orca.md), [Memory](kyncode/memory.md), [Harness](kyncode/harness.md), and [Quality](kyncode/quality.md) to coordinate work and recovery. Run `kyn --help` or `kyn quality --help` to explore the CLI.

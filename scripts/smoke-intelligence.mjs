@@ -73,20 +73,97 @@ try {
     join(initA.corpusRoot, 'licoes', 'private-secret.md'),
     '---\nvisibility: private\nstatus: accepted\n---\n# CONFIDENTIAL_PRIVATE_NOTE\npix retry secret.\n'
   );
-  // Seed manual accepted note without receipt in project A.
+  // Seed manual accepted note without receipt using a numeric-only SHA-256 digest (000...000).
   writeFileSync(
     join(initA.corpusRoot, 'decisoes', 'manual-accepted.md'),
     '---\nstatus: accepted\nprovenance:\n  - kind: git\n    path: state.txt\n    digest: ' +
-      'a0'.repeat(32) +
+      '0'.repeat(64) +
       '\n---\n# Manual accepted without receipt\npix retry.\n'
   );
 
-  // Enroll human reviewer with external Ed25519 keypair.
+  // Initialize shared project trust authority and enroll reviewers for BOTH Knowledge and Learning.
+  const authority = generateKeyPairSync('ed25519');
+  const rogueAuthority = generateKeyPairSync('ed25519');
   const reviewer = generateKeyPairSync('ed25519');
+  const authPubFile = join(root, 'authority.pub.pem');
+  const authSigFile = join(root, 'enroll.sig');
+  const anchorFile = join(root, 'head-anchor.json');
+  const anchorSigFile = join(root, 'head-anchor.sig');
   const pubFile = join(root, 'reviewer.pub.pem');
   const sigFile = join(root, 'review.sig');
+  writeFileSync(authPubFile, authority.publicKey.export({ format: 'pem', type: 'spki' }));
   writeFileSync(pubFile, reviewer.publicKey.export({ format: 'pem', type: 'spki' }));
-  json(projectA, ['knowledge', 'reviewer', 'add', '--reviewer', 'human:lead', '--public-key', pubFile]);
+  json(projectA, ['knowledge', 'authority', 'init', '--public-key', authPubFile, '--write-policy']);
+
+  const kEnrollCh = json(projectA, [
+    'knowledge',
+    'reviewer',
+    'challenge',
+    '--reviewer',
+    'human:lead',
+    '--public-key',
+    pubFile,
+    '--json',
+  ]);
+  writeFileSync(authSigFile, sign(null, Buffer.from(kEnrollCh.challenge, 'utf8'), authority.privateKey));
+  json(projectA, [
+    'knowledge',
+    'reviewer',
+    'add',
+    '--reviewer',
+    'human:lead',
+    '--public-key',
+    pubFile,
+    '--authority-signature',
+    authSigFile,
+  ]);
+
+  // Verify Learning Engine reuses the exact same trust authority and refuses rogue signatures.
+  const lEnrollCh = json(projectA, [
+    'learning',
+    'reviewer',
+    'challenge',
+    '--reviewer',
+    'human:lead',
+    '--public-key',
+    pubFile,
+    '--json',
+  ]);
+  writeFileSync(
+    authSigFile,
+    sign(null, Buffer.from(lEnrollCh.challenge, 'utf8'), rogueAuthority.privateKey)
+  );
+  assert.match(
+    kyn(
+      projectA,
+      [
+        'learning',
+        'reviewer',
+        'add',
+        '--reviewer',
+        'human:lead',
+        '--public-key',
+        pubFile,
+        '--authority-signature',
+        authSigFile,
+      ],
+      undefined,
+      1
+    ).stderr,
+    /invalid project trust authority/i
+  );
+  writeFileSync(authSigFile, sign(null, Buffer.from(lEnrollCh.challenge, 'utf8'), authority.privateKey));
+  json(projectA, [
+    'learning',
+    'reviewer',
+    'add',
+    '--reviewer',
+    'human:lead',
+    '--public-key',
+    pubFile,
+    '--authority-signature',
+    authSigFile,
+  ]);
 
   // Delivery 1 in projectA: failing gate + harness failure + checkpoint resume.
   const spec1 = json(projectA, ['spec', 'create', '--input', '-'], {
@@ -181,7 +258,7 @@ try {
   assert.equal(dedup.deduplicated, true);
   assert.equal(dedup.reviewStatus, 'unreviewed');
 
-  // Agent cannot self-approve promoted proposal; independent Ed25519 human approval succeeds.
+  // Agent cannot self-approve promoted proposal; independent Ed25519 v2 human approval succeeds.
   assert.match(
     kyn(
       projectA,
@@ -195,6 +272,8 @@ try {
         promoted.proposal.contentDigest,
         '--reviewer',
         'agent:kyncode-intelligence',
+        '--note',
+        'Self approval attempt',
       ],
       undefined,
       1
@@ -202,7 +281,7 @@ try {
     /self-approval|agent/i
   );
 
-  const ch = kyn(projectA, [
+  const ch = json(projectA, [
     'knowledge',
     'review-challenge',
     promoted.proposal.path,
@@ -212,8 +291,11 @@ try {
     promoted.proposal.contentDigest,
     '--reviewer',
     'human:lead',
-  ]).stdout;
-  writeFileSync(sigFile, sign(null, Buffer.from(ch, 'utf8'), reviewer.privateKey));
+    '--note',
+    'Verified against gate receipts',
+    '--json',
+  ]);
+  writeFileSync(sigFile, sign(null, Buffer.from(ch.challenge, 'utf8'), reviewer.privateKey));
   json(projectA, [
     'knowledge',
     'review',
@@ -227,8 +309,33 @@ try {
     '--signature',
     sigFile,
     '--note',
-    'Verified against gate receipts',
+    ch.note,
+    '--recorded-at',
+    ch.recordedAt,
   ]);
+
+  // Authority-signed chain-head anchor verifies cleanly.
+  const headCh = json(projectA, ['knowledge', 'head', 'challenge', '--json']);
+  writeFileSync(
+    anchorSigFile,
+    sign(null, Buffer.from(headCh.challenge, 'utf8'), authority.privateKey)
+  );
+  json(projectA, [
+    'knowledge',
+    'head',
+    'anchor',
+    '--signature',
+    anchorSigFile,
+    '--anchored-at',
+    headCh.anchoredAt,
+    '--out',
+    anchorFile,
+    '--pin',
+  ]);
+  assert.equal(
+    json(projectA, ['knowledge', 'head', 'verify', '--anchor', anchorFile]).verified,
+    true
+  );
 
   // Repeating promote after approval still deduplicates and reports current reviewStatus.
   const dedupApproved = json(projectA, [

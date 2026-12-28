@@ -5,11 +5,25 @@
 ### Added
 - Cumulative **Intelligence Engine** (`src/{domain,application,infrastructure,presentation}/intelligence/`) correlating Quality Engine, Harness, Agent Control (`ControlService.auditHistory()`), and Knowledge Engine evidence without LLMs, external databases, automatic policy edits, or auto-approval.
 - Deterministic recurring pattern detection (`kyn learning correlate`) across gate failures, harness interruptions, snapshot invalidations, Agent Control blockers, and linked knowledge staleness, keeping raw logs and private notes opaque.
-- Recurrence, knowledge coverage, and obsolescence metrics (`kyn learning metrics`).
-- Provenance-linked, deduplicated pattern promotion (`kyn learning promote <patternId>`) creating unreviewed `propostas/` notes and immutable `intelligence/v1/promotions/` records.
+- Recurrence, knowledge coverage, and obsolescence metrics (`kyn learning metrics`), including `notesWithInvalidEvidence` backed by live repository digest checks.
+- Provenance-linked, deduplicated pattern promotion (`kyn learning promote <patternId>`) creating unreviewed `propostas/` notes and immutable `intelligence/v1/promotions/` records, reporting the live `reviewStatus` on deduplicated calls.
 - Non-mutating knowledge validity auditor (`kyn knowledge audit`) checking stale/revoked approvals, manual `status: accepted` without receipts, pending proposals, and invalid/drifted provenance references against live repo files and execution receipts.
 - Preventive agent recommendations (`kyn learning advise --task ...`) reusing Context Engine BM25 retrieval strictly over current Ed25519-approved `project` notes within the full formatted JSON budget (`budgetScope: "full-json-response"`), paired with warnings for matching stale notes and active recurring patterns.
-- Unit/integration tests (`tests/kyn-intelligence.test.ts`), multi-delivery/multi-worktree E2E smoke test (`scripts/smoke-intelligence.mjs`), CI step, and documentation (`docs/kyncode/intelligence.md`).
+- Shared project trust authority reuse in Learning Engine (`kyn learning reviewer challenge|add --authority-signature`), upgrading `LearningReviewerBinding` and `LearningReview` to `schemaVersion: 2` under `learning/v2/{reviewers,reviews}` while preserving legacy unsigned `learning/v1/reviews` untouched without auto-trust.
+- Unit/integration tests (`tests/kyn-intelligence.test.ts`), multi-delivery/multi-worktree E2E smoke test (`scripts/smoke-intelligence.mjs`), CI step, and updated `GUIA_PARA_AGENTE.md`, `docs/quickstart.md`, `docs/kyncode/roadmap.md`, and `docs/kyncode/intelligence.md`.
+
+### Fixed
+- **Single-snapshot vault consistency (`KnowledgeService.snapshotForIntelligence()`):** Intelligence Engine now reads the corpus and verifies Ed25519 review receipts in a single snapshot, asserting `sha256Text(content) === note.sha256 === receipt.contentDigest` before attaching approved bodies (eliminating TOCTOU double-read drift).
+- **Frontmatter numeric-only digest preservation (`parseStringScalar`):** unquoted digit-only provenance digests, IDs, and refs (e.g., 64 zeros or 64 decimal digits) are preserved verbatim as strings while `schemaVersion` remains integer-validated.
+
+## [0.10.1] - 2026-12-28
+
+### Security
+- Added independent Ed25519 trust authority (`kyn knowledge authority init|show`, optional Git-tracked `.kyncode/knowledge-trust.json` pin) and required authority-signed enrollment (`kyn knowledge reviewer challenge|add`) for every registered human reviewer key.
+- Upgraded knowledge review signatures to `kyncode:knowledge-review-signature:v2`, binding all receipt metadata including `worktreeId`, `note` (review rationale), and monotonic `recordedAt` timestamp.
+- Added layered rollback/tail-truncation protection: local high-water store (`knowledge/v2/heads/`), vault mirror (`.kyncode-chain-head.json`), and authority-signed external chain-head anchors (`kyn knowledge head show|challenge|anchor|verify`, `--head-anchor` / `--pin`).
+- Versioned active reviewer bindings and review receipts as `schemaVersion: 2` under `knowledge/v2/{reviewers,reviews,heads}`, preserving legacy `v0.10.0` `knowledge/v1/{reviewers,reviews}` untouched on disk without auto-trusting legacy approvals (`authority show` reports `legacyV1` counts with `autoTrusted: false`).
+- Documented honest local-first security limits in `SECURITY.md` and `docs/kyncode/knowledge.md`.
 
 ## [0.10.0] - 2026-12-28
 

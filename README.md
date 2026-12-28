@@ -7,7 +7,7 @@ KynCode is a local-first agent harness for teams that already use Orca, Codex, C
 [Português (Brasil)](README.pt.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Development preview — v0.11.0.** The local CLI, worktree flows, governed Knowledge Engine and evidence-based Intelligence Engine (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) are implemented and automatically tested. Live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
+> **Development preview — v0.11.0.** The local CLI, worktree flows, hardened governed Knowledge Engine (`authority`, `reviewer`, `propose`, `review`, `head`, `export`, opt-in `prepare --include-knowledge`), shared-authority Ed25519 Learning reviews and evidence-based Intelligence Engine (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) are implemented and automatically tested. Next priority is daily adoption and empirical measurement in real projects (NaConta, Plantoo, Visada Insights); live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
 
 ## Why KynCode?
 
@@ -117,4 +117,4 @@ MIT. KynCode builds on [SophiaCode](https://github.com/DI3G0Amador/sophiaCode) b
 
 ## Agent continuity
 
-See [GUIA_PARA_AGENTE.md](GUIA_PARA_AGENTE.md) (Portuguese) for the agent handoff guide, guardrails, verification baseline and the unimplemented Knowledge Engine / Obsidian proposal.
+See [GUIA_PARA_AGENTE.md](GUIA_PARA_AGENTE.md) (Portuguese) for the agent handoff guide, guardrails, verification baseline (`v0.11.0`) and real-project adoption guidance.

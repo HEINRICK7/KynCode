@@ -1,10 +1,10 @@
 # KynCode — guia de continuidade para agentes de desenvolvimento
 
-**Base:** v0.8.0 | **Origem:** commit `8df22e2` | **Tipo de entrega:** documentação de transferência e evolução
-**Repositório pretendido:** [HEINRICK7/KynCode](https://github.com/HEINRICK7/KynCode)
+**Base:** v0.11.0 | **Tipo de entrega:** documentação de continuidade e uso real
+**Repositório:** [HEINRICK7/KynCode](https://github.com/HEINRICK7/KynCode)
 **Idioma de colaboração:** português brasileiro.
 
-> Comece por este documento. Ele orienta a manutenção e evolução do código presente neste pacote. Não é autorização para executar comandos destrutivos, instalar ferramentas, enviar dados, modificar políticas ou declarar tarefas concluídas sem evidência. Os comandos propostos para a próxima fase não existem ainda.
+> Comece por este documento. Ele orienta a manutenção e evolução do código presente neste repositório. Não é autorização para executar comandos destrutivos, instalar ferramentas, enviar dados, modificar políticas ou declarar tarefas concluídas sem evidência.
 
 ## 1. O que estamos construindo
 
@@ -18,7 +18,7 @@ O usuário trabalha com Orca. O sistema deve permitir que agentes diferentes des
 | Agente (Codex, Claude, outros) | Planejar e executar trabalho autorizado no projeto. |
 | KynCode | Políticas, contexto seletivo, memória, especificações, contratos, qualidade, auditoria, aprendizado revisável e runtime opcional. |
 | Git | Código, histórico, escopo e identidade de snapshots. |
-| Obsidian (proposta futura) | Interface humana opcional para consultar uma base de conhecimento em Markdown, revisar decisões e navegar relações. Não é fonte de autorização. |
+| Obsidian (opcional) | Interface humana opcional para consultar uma base de conhecimento em Markdown, revisar decisões e navegar relações. Não é fonte de autorização. |
 
 Fluxo pretendido:
 
@@ -60,21 +60,22 @@ Execute instalação e testes somente no ambiente autorizado e após avaliar scr
 
 Na primeira interação, informe ao operador: versão/commit, tarefa recebida, riscos, fontes lidas, estado de testes, escopo proposto e próximos passos. Se algo estiver ausente ou contraditório, declare explicitamente; não invente resultados.
 
-## 3. Inventário real da v0.8.0
+## 3. Inventário real da v0.11.0
 
 | Capacidade | Estado local | Arquivos/contratos |
 |---|---|---|
 | Governança | Política versionável, bridges não destrutivas, doctor | `.kyncode/governance.md`, AGENTS.md, CLAUDE.md |
-| Context Engine | Corpus autorizado, BM25 lexical, passagens com fonte, limites, perfis | [context.md](docs/kyncode/context.md), `.kyncode/context.json` |
+| Context Engine | Corpus autorizado, BM25 lexical, passagens com fonte, limites, perfis, `--include-knowledge` opt-in | [context.md](docs/kyncode/context.md), `.kyncode/context.json` |
 | Memory/Handoff | Checkpoints imutáveis, heads divergentes, resolução explícita, retomada | [memory.md](docs/kyncode/memory.md) |
 | Specification e Quality | Critérios, plano revisável, execução real dos gates, recibos vinculados ao snapshot | [quality.md](docs/kyncode/quality.md), `.kyncode/quality.json` |
 | Harness | Máquina de estados, tentativas, prazo lógico, pausa/retomada e evidência atual | [harness.md](docs/kyncode/harness.md) |
-| Orca | Adapter de leitura com probe/observação, sem lançar/interromper agente | [orca.md](docs/kyncode/orca.md) |
-| Learning | Métricas históricas, consumo explícito, propostas determinísticas e revisão | [learning.md](docs/kyncode/learning.md) |
+| Orca | Adapter de leitura com `orca-probe` e `observe` (suporta `result.places[]` no Orca 1.4.324) | [orca.md](docs/kyncode/orca.md) |
+| Learning | Métricas históricas, consumo explícito, propostas determinísticas e revisão Ed25519 `v2` sob autoridade compartilhada | [learning.md](docs/kyncode/learning.md) |
 | Registry | Metadados de skills/MCP, proveniência, digest, revisão/revogação | [registry.md](docs/kyncode/registry.md), `.kyncode/registry.json` |
 | Agent Control | Contratos, preflight, escopo, auditoria, orçamento, design review, dashboard offline | [control.md](docs/kyncode/control.md), `.kyncode/control.json` |
 | Native Runtime | Gateway opt-in, hooks Claude/Codex, assinatura Ed25519 destacada, histórico sanitizado | [runtime.md](docs/kyncode/runtime.md), `config/runtime-policy.example.json` |
-| Knowledge Engine / Obsidian | **Proposta de evolução, ainda não implementada** | Seção 8 deste guia |
+| Knowledge Engine (v0.9–v0.10.1) | Vault Markdown/Obsidian isolado, busca BM25, autoridade Ed25519 compartilhada, cadastro assinado de revisores, revisão `v2` com metadados completos, proteção contra rollback em 3 camadas (`heads/`, `.kyncode-chain-head.json`, âncora externa), exportação, migração `v0.10.0` sem auto-confiança e digests numéricos preservados | [knowledge.md](docs/kyncode/knowledge.md) |
+| Intelligence Engine (v0.11.0) | Detecção de recorrências, correlação (Quality/Harness/Control/Knowledge), `promote` deduplicado, `knowledge audit` não mutativo, `advise` orçado, métricas e snapshot único consistente do vault | [intelligence.md](docs/kyncode/intelligence.md) |
 
 A CLI também preserva comandos legados de SophiaCode (init, mvp, task, dev, skill, bridge, jira-mcp, validate, jira, chat). São compatibilidade, não a arquitetura-alvo de novos módulos. Não remova recursos legados sem testes de regressão e decisão do operador. O pacote é privado no npm e a publicação externa não é requisito para uso local.
 
@@ -148,7 +149,9 @@ Depois do build, use `node dist/index.js` ou o binário `kyn` se instalado/linka
 | Quality | `kyn quality plan <spec>`, `kyn quality run <spec>`, `kyn quality history <spec>`, `kyn spec finish <spec> --run <id>` |
 | Entrega | `kyn harness finish <id>` ou `kyn contract finish <id>`, conforme contrato e evidências |
 | Relatório | `kyn control report`, `kyn control dashboard`, `kyn insights report` |
-| Aprendizado | `kyn learning proposals`, `kyn learning review <id>`, `kyn registry list` |
+| Aprendizado | `kyn learning reviewer challenge\|add\|list`, `kyn learning proposals`, `kyn learning review-challenge`, `kyn learning review`, `kyn learning reviews`, `kyn registry list` |
+| Conhecimento | `kyn knowledge init\|index\|search\|propose\|recover-proposals\|export\|audit`, `kyn knowledge authority init\|show`, `kyn knowledge reviewer challenge\|add\|list`, `kyn knowledge review-challenge\|review`, `kyn knowledge head show\|challenge\|anchor\|verify` |
+| Inteligência | `kyn learning correlate`, `kyn learning metrics`, `kyn learning promote <patternId>`, `kyn learning advise --task "..."`, `kyn knowledge audit` |
 | Runtime | `kyn runtime bind <contract>`, config, identify, hook, challenge, delivery-request, approve, report, history |
 
 Sequência recomendada para feature rastreada:
@@ -173,13 +176,21 @@ npm run build
 npm run verify
 ```
 
-`verify` é a suíte agregada: formatação, lint, typecheck, testes, build e sete smoke E2E (memory, quality, context, harness, learning, control, runtime). Execute testes focados na fase RED/GREEN, depois suíte oficial. Não desabilite testes, não substitua testes por mocks que apenas confirmam o próprio mock, não altere critérios para esconder regressões.
+`verify` é a suíte agregada: formatação, lint, typecheck, testes unitários/integração, build e **nove smoke E2E** (memory, quality, context, harness, learning, control, runtime, knowledge, intelligence). Execute testes focados na fase RED/GREEN, depois suíte oficial. Não desabilite testes, não substitua testes por mocks que apenas confirmam o próprio mock, não altere critérios para esconder regressões.
 
 Um PR aceitável inclui: objetivo e não-objetivos, arquivos/escopo, comportamento antes/depois, testes novos e resultados reais, migração/compatibilidade, riscos restantes, docs e CHANGELOG quando relevante. Sem segredos, arquivos gerados indevidos ou dependências injustificadas. Guardrails de segurança precisam cobrir casos negativos. Fatos diferentes de resultados históricos devem ser discriminados.
 
-## 8. Proposta de evolução: Knowledge Engine + Obsidian
+## 8. Knowledge Engine, Obsidian e Intelligence Engine (implementado em v0.9–v0.11.0)
 
-**Não implementado na v0.8.0.** Este é um design inicial para discussão e implementação incremental, não documentação de comandos disponíveis. A finalidade é transformar decisões verificadas, padrões técnicos e lições revisadas em conhecimento consultável — evitando repetir erros em novos agentes e sessões.
+**Implementado e testado até a v0.11.0.** Consulte os contratos atualizados em [docs/kyncode/knowledge.md](docs/kyncode/knowledge.md), [docs/kyncode/learning.md](docs/kyncode/learning.md) e [docs/kyncode/intelligence.md](docs/kyncode/intelligence.md).
+
+Resumo das garantias em vigor:
+- **Autoridade única de confiança:** `kyn knowledge authority init` (`knowledge/v1/authority.json` e pin opcional `.kyncode/knowledge-trust.json`) é compartilhada entre **Knowledge Engine** e **Learning Engine** para credenciar revisores humanos (`reviewer challenge` / `reviewer add --authority-signature`).
+- **Assinaturas Ed25519 `v2` e migração sem auto-confiança:** registros ativos ficam em `knowledge/v2/{reviewers,reviews,heads}` e `learning/v2/{reviewers,reviews}`. Legados `v1` da `v0.10.0` permanecem preservados em disco (somente leitura) e **nunca** são considerados válidos automaticamente.
+- **Proteção contra rollback:** high-water local (`knowledge/v2/heads/`), espelho no vault (`.kyncode-chain-head.json`) e âncoras externas assinadas pela autoridade (`kyn knowledge head anchor|verify`).
+- **Consistência de snapshot único:** `KnowledgeService.snapshotForIntelligence()` lê o corpus e verifica recibos em um único snapshot, garantindo `sha256Text(content) === note.sha256 === receipt.contentDigest`.
+- **Frontmatter seguro com digests numéricos:** `parseStringScalar` preserva digests hexadecimais compostos apenas por dígitos, mantendo `schemaVersion` validado como inteiro.
+- **Inteligência acumulativa sem LLM:** `kyn learning correlate`, `metrics`, `promote`, `advise` e `kyn knowledge audit` operam exclusivamente sobre evidências locais sanitizadas (`authority: "none"`, `policyChanged: false`, notas privadas opacas).
 
 ### 8.1. O problema real
 
@@ -270,18 +281,18 @@ Teste de aceite mínimo:
 
 Fase posterior: propostas derivadas de evidência de learning/handoff, revisão independente, atomicidade, concorrência, deduplicação, históricos de revogação e exportação explícita. Escreva testes para propostas simultâneas, revisão de digest antigo e tentativa de autoaprovação. A política continua no Git; conhecimento só pode sugerir mudanças. Não editar governança silenciosamente. A base de conhecimento não se torna um cofre nem recebe prompts brutos.
 
-## 9. Roadmap recomendado (a validar com Henrique)
+## 9. Roadmap e foco atual (pós-v0.11.0)
 
-O roadmap oficial já define a próxima fase como validação real e maturidade; esta sugestão não substitui esse compromisso.
+Com o núcleo implementado e verificado até a **v0.11.0**, a prioridade passa a ser **adoção diária e medição em projetos reais** (como **NaConta**, **Plantoo** e **Visada Insights**) — **pausando novos módulos** até comprovar redução real de retrabalho, erros recorrentes, consumo de contexto e violações arquiteturais.
 
-| Prioridade | Entrega | Critério de saída |
+| Prioridade | Entrega | Status / Critério de saída |
 |---|---|---|
-| P0 | Validar KynCode atual com Orca real, dois agentes e dois worktrees em projeto simples | Evidência de host real, cobertura/negações, handoff, gates e revisão; documentar lacunas e rollback. |
-| P1 | Knowledge Engine read-only (Obsidian opcional) | Busca reproduzível, isolamento, proveniência, nenhum envio externo e regressão verde. |
-| P2 | Propostas e revisão de conhecimento + integração seletiva ao Context Engine | Digest, recibos, invalidação após edição, nenhum aprendizado automático. |
-| P3 | Maturidade operacional | Retenção, backups/migração explícitos, proteção de storage, import de uso confiável, orçamento e medição. |
-| P4 | QA visual e experiência de desenvolvimento | Evidência de fluxos reais, checklist visual, consistência, acessibilidade; sem criar plataforma web desnecessária. |
-| P5 | Publicação estável e extensibilidade | Documentação bilíngue, CI comprovada, licenças, release reproduzível e testes de integrações reais. |
+| P0 | Validar KynCode com Orca real (`1.4.324`), dois agentes e dois worktrees | **Concluído** (pilotos P0 e v0.11.0; hooks nativos Codex/Claude ainda exigem validação contínua) |
+| P1 | Knowledge Engine read-only (Obsidian opcional) | **Concluído (`v0.9.0`)** |
+| P2 | Conhecimento governado, autoridade Ed25519 compartilhada, rollback e migração `v0.10.0` | **Concluído (`v0.10.0` / `v0.10.1` + PR #6)** |
+| P3 | Intelligence Engine acumulativo (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) | **Concluído (`v0.11.0`)** |
+| P4 | Uso diário em projetos reais (NaConta, Plantoo, Visada Insights) | **Próximo passo:** medir retrabalho, recorrências, contexto, violações arquiteturais, vault real e isolamento forte de chaves no SO |
+| P5 | Publicação estável e extensibilidade | Somente após evidências reais de uso (P4) e decisão explícita do operador |
 
 As etapas podem ser fatiadas, mas não misture validação de runtime, integridade de políticas e features novas no mesmo PR grande. Priorize o menor incremento reversível. Se o ambiente não tiver Orca, registre P0 como bloqueado, solicite acesso apropriado; prossiga somente no trabalho local permitido sem alegar validação real.
 
