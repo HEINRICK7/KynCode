@@ -58,3 +58,7 @@ Agent Control (v0.7) adds the contract domain model, application orchestration, 
 ## Native Runtime (v0.8)
 
 The runtime domain normalizes a bounded set of provider hook events into policy actions. The application verifies the active contract, attempt and native session; checks actions; correlates pre/post receipts; verifies detached signatures through a port; and requires signed current delivery for runtime-enabled harnesses. The infrastructure adapter resolves Git-root paths, stores local immutable records and performs Ed25519 verification; the CLI generates explicit opt-in hook configuration. The private key never enters KynCode. This architecture does not isolate the agent OS process or prove complete provider coverage. See [Native Runtime](kyncode/runtime.md).
+
+## Knowledge Engine (v0.9)
+
+The read-only Knowledge Engine adds `src/domain/knowledge/`, `src/application/knowledge/`, `src/infrastructure/knowledge/` and `src/presentation/knowledge/`. It reuses the pure Context Engine retrieval primitives (`buildIndex`, `extractTerms`, `rankPassages`) and local workspace identity without adding external dependencies, databases, network calls, LLM usage, or mandatory Obsidian runtime requirements. Notes remain untrusted, unreviewed data with `authority: "none"` and never modify policies or authorize actions. See [Knowledge Engine](kyncode/knowledge.md).

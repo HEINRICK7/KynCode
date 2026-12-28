@@ -7,7 +7,7 @@ KynCode is a local-first agent harness for teams that already use Orca, Codex, C
 [Português (Brasil)](README.pt.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Development preview — v0.8.0.** The local CLI and worktree flows are implemented and automatically tested. End-to-end validation with a real Orca session and coding models is still pending. Not yet distributed through npm.
+> **Development preview — v0.9.0.** The local CLI, worktree flows and read-only Knowledge Engine are implemented and automatically tested. Live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
 
 ## Why KynCode?
 
@@ -24,6 +24,7 @@ Agent runners manage sessions and tools. KynCode provides the project-level cont
 | Agent contracts | Deny-by-default action checks, write scope, budget, audit and delivery review |
 | Native runtime | Claude/Codex hook adapters, detached Ed25519 command/delivery review, sanitized receipts |
 | Learning | Local historical metrics, evidence-linked proposals and reviewable skill/MCP metadata |
+| Knowledge | Read-only Markdown/Obsidian vault indexing and deterministic lexical search with provenance |
 
 ## How it fits together
 
@@ -85,6 +86,8 @@ Follow the [hands-on quickstart](docs/quickstart.md) to create a real specificat
 **Contracts (0.7):** [Agent Control](docs/kyncode/control.md) binds a reviewed scope to an attempt, blocks noncompliant delivery and generates an offline dashboard with `kyn control dashboard`. KynCode itself enables strict contracts for new executions.
 
 **New in 0.8:** [Native Runtime](docs/kyncode/runtime.md) adds documented Claude Code and Codex hook adapters, detached Ed25519 reviews and correlated observations. Installation is explicit; a real provider/Orca host validation remains outstanding.
+
+**New in 0.9:** [Knowledge Engine](docs/kyncode/knowledge.md) adds read-only `kyn knowledge init | index | search` for Obsidian-compatible Markdown vaults with strict isolation, safe frontmatter parsing and deterministic BM25 search (no network, LLM or Obsidian app required). Notes remain untrusted data with no policy authority.
 
 Every command supports help through `--help`. The [documentation index](docs/README.md) links to detailed contracts and examples.
 

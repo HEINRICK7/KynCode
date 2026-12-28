@@ -7,7 +7,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 [English](README.md) · [Primeiros passos](docs/quickstart.md) · [Documentação](docs/README.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Prévia de desenvolvimento — v0.8.0.** A CLI e os fluxos entre worktrees estão implementados e testados automaticamente. A validação ponta a ponta com uma sessão real do Orca e modelos de código ainda está pendente. O pacote não foi publicado no npm.
+> **Prévia de desenvolvimento — v0.9.0.** A CLI, os fluxos entre worktrees e o Knowledge Engine somente leitura estão implementados e testados automaticamente. A validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
 
 ## O que o KynCode resolve?
 
@@ -22,6 +22,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 | Contratos de agentes | Política, escopo, permissões, auditoria, orçamento e revisão de entrega |
 | Runtime nativo | Hooks de Claude/Codex, revisão Ed25519 de comandos e entrega, recibos sanitizados |
 | Aprendizado | Métricas históricas locais, propostas revisáveis e registro de skills/MCPs |
+| Conhecimento | Indexação e busca lexical determinística somente leitura em vaults Markdown/Obsidian |
 
 ## Como funciona
 
@@ -81,6 +82,8 @@ Revise a política e os arquivos gerados antes do commit no branch base. Os novo
 **Contratos (0.7):** [contratos e guardrails](docs/kyncode/control.md) vinculam a execução a um escopo revisado, bloqueiam entregas em desacordo e geram um painel local com `kyn control dashboard`. O próprio KynCode adota modo estrito para novas execuções.
 
 **Novo em 0.8:** [Runtime nativo](docs/kyncode/runtime.md) para hooks documentados de Claude Code e Codex usados no Orca, aprovações Ed25519 destacadas e observações correlacionadas. O vínculo e a instalação são explícitos; os hooks ainda precisam ser validados no host real.
+
+**Novo em 0.9:** [Knowledge Engine](docs/kyncode/knowledge.md) adiciona `kyn knowledge init | index | search` somente leitura para vaults Markdown compatíveis com Obsidian, com isolamento estrito, frontmatter seguro e busca BM25 determinística (sem rede, LLM ou app Obsidian obrigatório). Notas continuam sendo dados não confiáveis, sem autoridade sobre políticas.
 
 Consulte `--help` em qualquer comando e o [índice de documentação](docs/README.md) para contratos e exemplos completos.
 
