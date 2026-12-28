@@ -125,6 +125,16 @@
         "test:runtime:e2e"
       ],
       "timeoutMs": 120000
+    },
+    {
+      "id": "knowledge-e2e",
+      "kind": "command",
+      "program": "npm",
+      "args": [
+        "run",
+        "test:knowledge:e2e"
+      ],
+      "timeoutMs": 120000
     }
   ]
 }

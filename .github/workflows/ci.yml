@@ -61,3 +61,6 @@ jobs:
 
       - name: Test native runtime hooks and detached signatures (CLI fixture)
         run: npm run test:runtime:e2e
+
+      - name: Test Knowledge Engine (CLI)
+        run: npm run test:knowledge:e2e

@@ -16,6 +16,7 @@
 | --- | --- |
 | Governance and bridges | [Orca setup](kyncode/orca.md) |
 | Context Engine | [Corpus, budgets, provenance](kyncode/context.md) |
+| Knowledge Engine | [Read-only Markdown/Obsidian vaults, isolation, deterministic search](kyncode/knowledge.md) |
 | Memory Engine | [Checkpoint, handoff, recovery](kyncode/memory.md) |
 | Spec and Quality Engine | [Criteria, plans, gate execution, snapshots](kyncode/quality.md) |
 | Native Runtime | [Claude/Codex hooks, detached approvals, lifecycle evidence](kyncode/runtime.md) |

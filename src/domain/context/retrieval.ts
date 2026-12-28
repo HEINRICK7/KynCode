@@ -4,12 +4,12 @@ export interface ContextDocument {
   content: string;
   sha256: string;
 }
-interface Passage extends ContextDocument {
+export interface Passage extends ContextDocument {
   startLine: number;
   endLine: number;
   part: number;
 }
-interface RankedPassage extends Passage {
+export interface RankedPassage extends Passage {
   score: number;
   matchedTerms: string[];
 }
@@ -32,7 +32,7 @@ const stopWords = new Set(
     ' '
   )
 );
-function terms(value: string): string[] {
+export function extractTerms(value: string): string[] {
   return (
     value
       .normalize('NFKD')
@@ -129,12 +129,12 @@ export function buildIndex(documents: readonly ContextDocument[]): Passage[] {
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
     .flatMap(splitDocument);
 }
-function rank(index: Passage[], task: string): RankedPassage[] {
-  const query = [...new Set(terms(task))];
+export function rankPassages(index: Passage[], task: string): RankedPassage[] {
+  const query = [...new Set(extractTerms(task))];
   const entries = index.map((passage) => {
-    const tokens = terms(passage.content);
+    const tokens = extractTerms(passage.content);
     const counts = new Map<string, number>();
-    for (const token of [...tokens, ...terms(passage.path)])
+    for (const token of [...tokens, ...extractTerms(passage.path)])
       counts.set(token, (counts.get(token) ?? 0) + 1);
     return { passage, counts, length: Math.max(1, tokens.length) };
   });
@@ -176,7 +176,7 @@ export function prepareContext(input: PrepareInput) {
   if (!Object.hasOwn(profiles, agent)) throw new Error('Unknown agent profile.');
   if (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 100000)
     throw new Error('Token estimate budget must be an integer from 1 to 100000.');
-  if (!task.trim() || task.length > 4000 || !terms(task).length)
+  if (!task.trim() || task.length > 4000 || !extractTerms(task).length)
     throw new Error('Provide a task with searchable terms (max 4000 characters).');
   assertContextText(task);
   if (
@@ -204,7 +204,7 @@ export function prepareContext(input: PrepareInput) {
       'Context budget cannot fit the mandatory task, complete policies and attachments.'
     );
   const index = buildIndex(documents);
-  const relevant = rank(index, task);
+  const relevant = rankPassages(index, task);
   let prompt = header;
   let bytes = new TextEncoder().encode(header).length;
   const selected = [];

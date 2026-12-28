@@ -1,5 +1,12 @@
 # KynCode — Changelog
 
+## [0.9.0] - 2026-12-28
+
+### Added
+- Read-only Knowledge Engine (`kyn knowledge init | index | search`) for Obsidian-compatible Markdown vaults with strict project isolation, canonical path checks, symlink/hidden/`.obsidian`/binary/credential rejection, safe frontmatter parsing and deterministic BM25 search reusing `src/domain/context/retrieval.ts`.
+- Explicit untrusted-data boundary (`reviewStatus: "unreviewed"`, `authority: "none"`, `untrustedData: true`): manual `status: accepted` never grants approval and vault notes never modify policies or authorize actions.
+- End-to-end CLI smoke test (`scripts/smoke-knowledge.mjs`), unit/integration tests (`tests/kyn-knowledge.test.ts`), quality gate (`knowledge-e2e`), CI step and documentation (`docs/kyncode/knowledge.md`).
+
 ## [Unreleased] — repository publication preparation
 
 - Bilingual project overview, documentation index and reproducible quickstart.

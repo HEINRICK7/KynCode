@@ -119,5 +119,13 @@ Ver [Native Runtime](runtime.md).
 ## Próxima fase: 9 — Validação em ambiente real e maturidade
 Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar a publicação do repositório remoto com histórico local e atribuição upstream. Só então promover automação de lifecycle e publicação externa.
 
+## Knowledge Engine (v0.9 — MVP somente leitura)
+- [x] Configuração explícita de vault Markdown/Obsidian fora do Git (`kyn knowledge init`), sem sobrescrever notas existentes.
+- [x] Indexação somente de metadados (`kyn knowledge index`) com validação canônica, bloqueio de symlinks/hidden/`.obsidian`/binários/YAML perigoso/credenciais e isolamento entre projetos.
+- [x] Busca lexical determinística (`kyn knowledge search`) reaproveitando o motor BM25 do Context Engine, sem rede, LLM ou app Obsidian obrigatório.
+- [ ] Propostas revisáveis, recibos imutáveis vinculados a digest, exportação sanitizada e integração seletiva opt-in ao Context Engine.
+
+Ver [Knowledge Engine](knowledge.md).
+
 ## Arquitetura de evolução
 Novos módulos ficam sob src/domain, src/application, src/infrastructure e src/presentation conforme necessidade real. A composição ocorre na CLI. Preservar código legado até teste de regressão e migração explícita. Nada de monorepo ou banco de dados antes de necessidade concreta.
