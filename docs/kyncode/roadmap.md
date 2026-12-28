@@ -1,0 +1,41 @@
+# KynCode — PRD e roadmap incremental
+
+## Propósito
+Criar um núcleo local-first e independente de fornecedor para que agentes iniciados pelo Orca compartilhem políticas, conhecimento contextual, especificações verificáveis, memória persistente e validações de entrega. O Orca gerencia execução; KynCode não replica worktrees, terminais, bots ou orquestradores.
+
+## Agora: fase 1
+- [x] Base SophiaCode identificada e árvore verificada.
+- [x] CLI kyn 0.1.0; manter compatibilidade com o binário e armazenamento legados.
+- [x] Bíblia Técnica em política local versionável, sem LLM.
+- [x] Bridges não destrutivas com AGENTS.md e CLAUDE.md.
+- [x] Contexto de política e arquitetura legada com orçamento e omissões explícitas.
+- [x] Doctor automatizável e testes de comportamento.
+- [ ] Fork remoto com histórico preservado.
+- [ ] Teste no Orca do Henrique, em dois agentes e dois worktrees.
+
+## Fase 2 — Memória e handoff
+
+Persistir checkpoint versionado por workflow (objetivo, decisões, arquivos alterados, testes, bloqueios, próxima ação), com identidade de projeto e worktree. Começar com arquivo por sessão e leitura determinística. Não compartilhar estado mutável por symlink global. Aprendizados só viram políticas após revisão humana. Não incluir credenciais, conteúdo bruto de sessões ou informação de outros projetos por padrão.
+
+Critério: agente B recebe checkpoint de A e retoma uma tarefa sem repetir a decisão; revisões concorrentes não se sobrescrevem.
+
+## Fase 3 — Quality e Spec engines
+Reaproveitar os modelos de MVP/task existentes. Especificar critérios mensuráveis, estados e transições; implementar gates configurados explicitamente com exit code, timeout e evidências. Fechamento requer todos os gates obrigatórios e tarefas verificadas; nunca marcar tudo done apenas pela solicitação do agente. Não executar comandos extraídos de documentos de contexto.
+
+Critério: teste obrigatório falhou → tarefa não pode finalizar; correção → revalidação → sucesso; evidências persistidas.
+
+## Fase 4 — Context engine e adaptadores
+Seleção por tarefa, proveniência, orçamento em tokens mediante tokenizer opcional, políticas globais vs locais, descoberta de contexto com índice local. Instruções universalmente portáveis; adapters Codex, Claude, OpenCode e Orca via contratos pequenos e somente quando houver variação real.
+
+Critério: contexto tem fonte e justificativa, política obrigatória nunca é truncada, arquivos sensíveis excluídos.
+
+## Fase 5 — Harness integrado ao Orca
+Validar CLI e hooks oficialmente disponíveis (não presumir versão ou flags). Integrar aos runs, eventos e checkpoints de execução existentes. Permissões permanecem explícitas e controladas pelo agente/Orca; KynCode não é sandbox. Registre tentativas, falhas, retomada e limites de execução.
+
+Critério: agente novo executa planejamento, implementação e qualidade no Orca com estado auditável; retomada após falha conserva evidências.
+
+## Fase 6 — Aprendizado e observabilidade
+Registry de skills/MCPs com autorização e proveniência; telemetria local opt-in, métricas de custo somente se o agente expuser dados confiáveis, geração de propostas de melhoria e governança de design. Nunca enviar código ou memória para terceiros sem consentimento explícito.
+
+## Arquitetura de evolução
+Novos módulos ficam sob src/domain, src/application, src/infrastructure e src/presentation conforme necessidade real. A composição ocorre na CLI. Preservar código legado até teste de regressão e migração explícita. Nada de monorepo ou banco de dados antes de necessidade concreta.

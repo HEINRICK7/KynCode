@@ -16,5 +16,10 @@ if (process.argv.length <= 2) {
 } else {
   // Initialize and parse the command-line arguments
   const program = setupCommands();
-  program.parse(process.argv);
+  try {
+    await program.parseAsync(process.argv);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
 }

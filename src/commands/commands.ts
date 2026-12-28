@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { registerGovernanceCommands } from '../presentation/governance/commands.js';
 import { runInitFlow } from '../core/orchestrator.js';
 import { runMvpCommand } from './mvp.js';
 import { runTaskCommand } from './task.js';
@@ -16,9 +17,11 @@ export function setupCommands(): Command {
   const program = new Command();
 
   program
-    .name('sophiacode')
-    .description('SophiaCode CLI - AI Agent Workspace Architect')
-    .version('1.0.0');
+    .name('kyn')
+    .description('KynCode CLI - Agent governance and workspace context')
+    .version('0.1.0');
+
+  registerGovernanceCommands(program);
 
   // Command: init
   program
