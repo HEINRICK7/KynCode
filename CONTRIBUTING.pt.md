@@ -1,105 +1,41 @@
-# Como Contribuir para o SophiaCode
+# Contribuindo com o KynCode
 
-Leia este documento em outros idiomas: [English](CONTRIBUTING.md) | [Português (Brasil)](CONTRIBUTING.pt.md)
+[English](CONTRIBUTING.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
-Bem-vindo ao SophiaCode! Ficamos muito felizes pelo seu interesse em contribuir. Como um projeto de código aberto, dependemos das contribuições da comunidade para tornar este orquestrador de IA uma ferramenta poderosa para desenvolvedores e agentes.
+Contribuições que melhorem a continuidade, o comportamento observável, a verificação reproduzível e a simplicidade são bem-vindas. Comece por um problema reproduzível ou critério de aceitação concreto.
 
-Para garantir um fluxo de desenvolvimento colaborativo fluido, profissional e seguro, por favor, leia e siga estas diretrizes de contribuição.
+## Ambiente de desenvolvimento
 
----
-
-## 1. Configurando o Ambiente de Desenvolvimento
-
-Para começar a desenvolver, certifique-se de ter o Node.js (versão 18 ou superior) e o npm instalados em sua máquina.
+Faça fork ou clone do projeto, instale Git e Node.js 24 e execute:
 
 ```bash
-# Clone o repositório
-git clone https://github.com/DI3G0Amador/sophiaCode.git
-cd sophiaCode
-
-# Instale as dependências
-npm install
-```
-
----
-
-## 2. Fluxo de Trabalho de Desenvolvimento
-
-Antes de enviar um Pull Request, verifique se todas as etapas de validação compilam e executam perfeitamente na sua máquina local.
-
-### Compilando o Código
-O projeto é escrito em TypeScript e deve ser compilado para JavaScript para que seja executado:
-```bash
+npm ci
 npm run build
+npm run verify
 ```
 
-### Executando Testes Unitários
-Usamos o Vitest para testes unitários automatizados. Certifique-se de que todos os testes estejam no verde e escreva novos testes para quaisquer novas features ou correções de bugs adicionadas:
-```bash
-# Executa todos os testes uma vez e finaliza
-npm run test:run
+Use `npm run test` para testes em modo watch. `npm run verify` verifica formatação, lint, tipos, testes unitários, build e cinco cenários de integração da CLI.
 
-# Executa os testes em modo interativo de monitoramento (watch)
-npm run test
-```
+## Arquitetura e testes
 
-### Executando Verificações de Qualidade de Código
-Mantemos regras rígidas de controle de estilo e qualidade para a escrita do código:
-```bash
-# Verifica erros de compilação do TypeScript
-npm run typecheck
+- Modele comportamento e invariantes no domínio, sem framework, persistência ou interface.
+- Mantenha casos de uso focados; use contratos pequenos quando protegem uma fronteira real.
+- Filesystem, Git, processos e SDKs ficam na infraestrutura; a apresentação deve ser fina.
+- Use RED → GREEN → REFACTOR para mudanças de comportamento. Teste estados, regras, transições e resultados observáveis.
+- Preserve contratos legados do SophiaCode até uma migração explícita e testada.
+- Adicione testes de integração ao modificar identidade de worktree, persistência, execução de processos ou adapters externos.
+- Não coloque credenciais, conversas de agentes ou dados privados em código, testes e fixtures.
 
-# Verifica a formatação com o Prettier
-npm run format:check
+A [política do projeto](.kyncode/governance.md) e o [AGENTS.md](AGENTS.md) aplicam-se a humanos e agentes. Prefira mudanças pequenas e verificáveis.
 
-# Formata automaticamente os arquivos alterados
-npm run format
+## Pull requests
 
-# Executa análise estática de regras com o ESLint
-npm run lint
-```
+1. Crie uma branch focada, por exemplo `fix/context-budget`.
+2. Escreva o teste que falha quando aplicável, implemente o mínimo e refatore.
+3. Execute `npm run verify`; registre checks que não puderam ser executados.
+4. Atualize a documentação e o changelog quando o comportamento público mudar.
+5. Envie um PR descrevendo motivação, comportamento, evidência e limitações.
 
----
+Use commits claros, como `fix(memory): reject ambiguous workflow heads` ou `docs: clarify Orca integration limits`.
 
-## 3. Diretrizes de Mensagens de Commit
-
-Nós adotamos a especificação de **Conventional Commits** para as mensagens de commit. Isso nos ajuda a gerar logs de alterações (changelogs) limpos e a automatizar lançamentos de versão.
-
-Suas mensagens de commit devem seguir o formato abaixo:
-```text
-<tipo>(<escopo>): <descrição curta>
-```
-
-Tipos comuns que você pode utilizar:
-- **feat**: Uma nova funcionalidade (ex: `feat(i18n): add spanish dictionary translations`)
-- **fix**: Uma correção de bug (ex: `fix(task): resolve directory path parsing issues on Windows`)
-- **docs**: Atualizações de documentação (ex: `docs: update setup guidelines in README`)
-- **style**: Alterações estéticas que não alteram o sentido do código (formatação, espaços em branco, ponto e vírgula ausentes, etc.)
-- **refactor**: Uma alteração de código que não corrige um bug nem adiciona uma nova funcionalidade
-- **test**: Adição de testes ausentes ou correção de testes existentes
-- **chore**: Atualizações de ferramentas internas, atualizações de dependências de pacotes, tarefas de compilação, etc.
-
----
-
-## 4. Padrões de Código
-
-Para manter a consistência e facilitar o trabalho de contribuidores humanos e de agentes de IA na base de código, siga estas regras:
-- **TypeScript Estrito**: Todo o código deve ser tipado. Evite usar `any` a menos que seja estritamente necessário.
-- **Isolamento de Responsabilidade**:
-  - Não faça chamadas diretas a SDKs de IA fora do arquivo `src/core/ai/providers.ts`.
-  - Mantenha prompts e interações de terminal com o usuário limitados ao diretório `src/commands/` utilizando `@clack/prompts`.
-  - Encapsule todas as interações com o sistema de arquivos sob os módulos em `src/core/fs/`.
-- **Internacionalização**: Não escreva strings de interface hardcoded nos arquivos de comandos. Cadastre e recupere todas as mensagens através de `src/core/i18n.ts`.
-
----
-
-## 5. Enviando Pull Requests
-
-1. Crie uma branch descritiva para sua feature ou correção:
-   ```bash
-   git checkout -b feat/nome-da-sua-feature
-   ```
-2. Faça as alterações necessárias e faça o commit seguindo os padrões do Conventional Commits.
-3. Certifique-se de que os comandos `npm run test:run`, `npm run lint` e `npm run format:check` rodem com sucesso sem avisos.
-4. Envie a branch para o seu fork do GitHub e abra um Pull Request.
-5. Forneça uma descrição detalhada no Pull Request explicando quais alterações foram feitas, o porquê de serem necessárias e quais issues elas resolvem.
+Reporte vulnerabilidades seguindo [SECURITY.md](SECURITY.md), sem publicar detalhes sensíveis em issues. Leia também [as diretrizes da comunidade](CODE_OF_CONDUCT.md).

@@ -15,7 +15,11 @@
     "README.md",
     "LICENSE",
     "CHANGELOG.md",
-    "skills"
+    "skills",
+    "README.pt.md",
+    "NOTICE.md",
+    "SECURITY.md",
+    "docs"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -30,10 +34,19 @@
     "test:quality:e2e": "node scripts/smoke-quality.mjs",
     "test:context:e2e": "node scripts/smoke-context.mjs",
     "test:harness:e2e": "node scripts/smoke-harness.mjs",
-    "test:learning:e2e": "node scripts/smoke-learning.mjs"
+    "test:learning:e2e": "node scripts/smoke-learning.mjs",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "agent-harness",
+    "coding-agents",
+    "agent-governance",
+    "orca",
+    "context-engine",
+    "worktrees",
+    "quality-gates",
+    "developer-tools"
+  ],
   "license": "MIT",
   "description": "Agent governance, specification, quality, context and local memory for Orca and coding agents",
   "dependencies": {
@@ -57,5 +70,13 @@
   "private": true,
   "engines": {
     "node": ">=24 <25"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/HEINRICK7/KynCode.git"
+  },
+  "homepage": "https://github.com/HEINRICK7/KynCode#readme",
+  "bugs": {
+    "url": "https://github.com/HEINRICK7/KynCode/issues"
   }
 }

@@ -10,7 +10,7 @@ Criar um núcleo local-first e independente de fornecedor para que agentes inici
 - [x] Bridges não destrutivas com AGENTS.md e CLAUDE.md.
 - [x] Contexto de política e arquitetura legada com orçamento e omissões explícitas.
 - [x] Doctor automatizável e testes de comportamento.
-- [ ] Fork remoto com histórico preservado.
+- [ ] Publicação do repositório KynCode e histórico local (import do snapshot upstream).
 - [ ] Teste no Orca do Henrique, em dois agentes e dois worktrees.
 
 ## Fase 2 — Memória e handoff
@@ -95,7 +95,7 @@ Registry de skills/MCPs com autorização e proveniência; telemetria local opt-
 Ver [Learning](learning.md) e [Registry](registry.md).
 
 ## Próxima fase: 7 — Validação integrada e maturidade
-Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar o fork remoto com histórico preservado. Só então propor automação de lifecycle, painel de observabilidade ou publicação externa.
+Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar a publicação do repositório remoto com histórico local e atribuição upstream. Só então propor automação de lifecycle, painel de observabilidade ou publicação externa.
 
 ## Arquitetura de evolução
 Novos módulos ficam sob src/domain, src/application, src/infrastructure e src/presentation conforme necessidade real. A composição ocorre na CLI. Preservar código legado até teste de regressão e migração explícita. Nada de monorepo ou banco de dados antes de necessidade concreta.

@@ -1,3 +1,103 @@
 # KynCode
 
-A documentação atual em português está no [README.md](README.md). A documentação original do SophiaCode é preservada no [repositório de origem](https://github.com/DI3G0Amador/sophiaCode/blob/2c07fa4a3fb9840f59522611aec35eeee1f09adf/README.pt.md).
+**Governança, contexto e entrega verificável para agentes de desenvolvimento.**
+
+KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, OpenCode ou outros agentes. Forneça o contexto adequado, preserve decisões entre worktrees e valide entregas com critérios explícitos — sem substituir o executor de agentes que você já utiliza.
+
+[English](README.md) · [Primeiros passos](docs/quickstart.md) · [Documentação](docs/README.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
+
+> [!NOTE]
+> **Prévia de desenvolvimento — v0.6.0.** A CLI e os fluxos entre worktrees estão implementados e testados automaticamente. A validação ponta a ponta com uma sessão real do Orca e modelos de código ainda está pendente. O pacote não foi publicado no npm.
+
+## O que o KynCode resolve?
+
+| Capacidade | O que entrega |
+| --- | --- |
+| Governança | Política versionável e integração não destrutiva com `AGENTS.md` e `CLAUDE.md` |
+| Contexto | Seleção por tarefa com linhas de origem, relevância, hashes e orçamento estimado de tokens |
+| Memória | Checkpoints imutáveis e handoff entre worktrees de um mesmo clone Git |
+| Especificações | Critérios de aceitação associados a gates configurados |
+| Qualidade | Plano revisável, resultados reais e recibos de entrega vinculados ao snapshot |
+| Harness | Tentativas limitadas, interrupções, retomadas e observação opcional do Orca |
+| Aprendizado | Métricas históricas locais, propostas revisáveis e registro de skills/MCPs |
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    H[Desenvolvedor] --> O[Orca ou executor existente]
+    O --> A[Agente no worktree Git]
+    A <-->|Contexto e progresso| K[KynCode CLI]
+    K --> P[Políticas e specs]
+    K --> M[Memória e histórico do harness]
+    K --> Q[Gates e evidências]
+    Q --> R[Entrega revisada]
+```
+
+O Orca continua responsável pela execução, sessões, terminais e worktrees. KynCode coordena os contratos do projeto e registra evidências; não é um executor de modelos, sandbox ou mecanismo de autorização.
+
+## Instalação
+
+**Requisitos:** Git, Node.js 24 e npm. Os testes E2E atuais são executados em Linux.
+
+```bash
+git clone https://github.com/HEINRICK7/KynCode.git
+cd KynCode
+npm ci
+npm run build
+npm link
+kyn --version
+```
+
+O `npm link` também expõe o alias legado `sophiacode`. Caso tenha SophiaCode instalado separadamente, evite conflitos usando `node /caminho/absoluto/KynCode/dist/index.js` no lugar do binário.
+
+No terminal do seu projeto aberto no Orca:
+
+```bash
+kyn setup
+kyn doctor
+kyn context
+kyn index
+kyn prepare --task "Implementar e testar uma feature" --agent codex --max-tokens 4000
+```
+
+Revise a política e os arquivos gerados antes do commit no branch base. Os novos fluxos locais não exigem chave de LLM; os comandos legados podem usar provedores externos. Siga o [tutorial reproduzível](docs/quickstart.md) e o [guia Orca](docs/kyncode/orca.md).
+
+## Fluxo de trabalho
+
+| Etapa | Comandos | Resultado |
+| --- | --- | --- |
+| Configurar | `kyn setup`, `kyn doctor` | Política e diagnóstico |
+| Especificar | `kyn spec create` | Critérios de aceitação |
+| Preparar | `kyn prepare`, `kyn harness context` | Contexto com proveniência |
+| Executar | `kyn harness start`, `kyn checkpoint` | Tentativa e progresso |
+| Transferir | `kyn handoff`, `kyn resume` | Continuidade explícita |
+| Validar | `kyn quality plan`, `kyn quality run` | Evidência vinculada ao snapshot |
+| Entregar | `kyn spec finish`, `kyn harness finish` | Conclusão verificável |
+| Melhorar | `kyn insights report`, `kyn learning proposals`, `kyn registry list` | Insights e propostas revisáveis |
+
+Consulte `--help` em qualquer comando e o [índice de documentação](docs/README.md) para contratos e exemplos completos.
+
+## Limites importantes
+
+- A memória e os recibos são locais ao clone Git e compartilhados entre seus worktrees. Não há sincronização automática entre máquinas.
+- Os gates executam programas locais revisados e não oferecem isolamento. O digest confirma o plano, não a identidade do aprovador.
+- A conclusão requer evidência atual, mas não comprova que o agente obedeceu todas as instruções.
+- O Orca é inspecionado em modo somente leitura; KynCode não inicia, encerra ou monitora continuamente agentes.
+- O orçamento de tokens é estimado e o uso de modelos é registrado explicitamente. Propostas não mudam políticas automaticamente; aprovar recursos não instala ou conecta ferramentas.
+
+## Desenvolvimento e contribuição
+
+```bash
+npm ci
+npm run build
+npm run verify
+```
+
+[Contribuir](CONTRIBUTING.pt.md) · [Segurança](SECURITY.md) · [Changelog](CHANGELOG.md) · [Roadmap](docs/kyncode/roadmap.md)
+
+GitHub Actions está configurado para verificar PRs e pushes em `main`. A embalagem é manual e não publica no npm.
+
+## Licença e origem
+
+MIT. Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.com/DI3G0Amador/sophiaCode), a partir do snapshot verificado [`2c07fa4`](https://github.com/DI3G0Amador/sophiaCode/tree/2c07fa4a3fb9840f59522611aec35eeee1f09adf). Mantemos a licença, atribuição e comandos legados. Leia [NOTICE](NOTICE.md) e [LICENSE](LICENSE).

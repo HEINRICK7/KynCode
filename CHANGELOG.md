@@ -1,5 +1,12 @@
 # KynCode — Changelog
 
+## [Unreleased] — repository publication preparation
+
+- Bilingual project overview, documentation index and reproducible quickstart.
+- Updated architecture, contributor and security guidance; GitHub issue and PR templates.
+- Unified local/CI verification and complete preview packaging checks.
+- Original upstream MIT attribution and snapshot provenance documented.
+
 ## [0.6.0] - 2026-12-28
 
 - Insights históricos de qualidade/Harness, falhas recorrentes, métricas por perfil e cobertura explícita de uso.

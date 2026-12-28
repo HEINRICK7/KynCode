@@ -1,83 +1,54 @@
-# SophiaCode Architecture Guide 🗺️
+# Architecture
 
-Este documento descreve o funcionamento interno do **SophiaCode CLI** e o padrão de organização criado para os agentes de IA.
+[Documentation](README.md) · [Project overview](../README.md)
 
----
+KynCode provides a local, deterministic core around agent workflows. The new engines separate business rules from external dependencies and CLI presentation. The inherited SophiaCode implementation remains in its existing modules until an explicit, tested migration.
 
-## 🏗️ Estrutura de Pastas do Repositório
+## Dependency direction
 
-O repositório está organizado segundo princípios de separação de responsabilidades (Clean Architecture / Ports & Adapters) para garantir portabilidade e clareza para contribuidores humanos e agentes:
-
-```bash
-sophia-code-cli/
-├── .github/workflows/
-│   ├── ci.yml            # Pipeline de integração contínua (testes, lint, types)
-│   └── release.yml       # Pipeline de deploy contínuo engatilhado por tags v*
-├── bin/
-│   └── deploy            # Script executável do processo de deploy/publicação
-├── config/
-│   ├── deploy.env.example# Variáveis de ambiente públicas de exemplo
-│   └── docs-config.json  # Configuração dos fluxos de documentação
-├── src/
-│   ├── commands/         # Interface de Linha de Comando (CLI) e prompts com o usuário
-│   ├── core/             # Lógica de negócio da aplicação
-│   │   ├── fs/           # Mapeamento do disco e salvamento (writer, scanner)
-│   │   ├── ai/           # Integrações desacopladas com provedores de IA (providers)
-│   │   └── orchestrator.ts# Controlador central do fluxo (InitFlow)
-│   └── index.ts          # Entrypoint executável do binário da CLI
-└── tests/                # Suíte completa de testes automatizados unitários/integração
+```mermaid
+flowchart TD
+    CLI[src/index.ts — composition root] --> P[presentation — CLI commands]
+    CLI --> I[infrastructure — Git, files, process and Orca adapters]
+    P --> A[application — use cases and contracts]
+    A --> D[domain — rules and state transitions]
+    I --> A
+    I --> D
 ```
 
----
+The domain is independent of frameworks, storage, SDKs and UI. Infrastructure implements concrete persistence and integration concerns; application coordinates use cases; presentation adapts inputs and outputs. CLI composition may import adapters. Avoid creating interfaces without an actual boundary, variation, or testability benefit.
 
-## 📂 Como o `sophiAgents` funciona internamente?
+## Repository layout
 
-Quando o usuário executa o comando `sophiacode init` na raiz do seu projeto, a ferramenta cria um subdiretório chamado `sophiAgents/` contendo a especificação estruturada do projeto. Essa pasta contém três pilares fundamentais:
-
-### 1. `sophiAgents/config.json`
-Armazena as configurações locais aplicadas ao projeto atual. Evita que o usuário precise responder às perguntas toda vez que desejar regenerar a especificação. Exemplo:
-```json
-{
-  "provider": "gemini",
-  "modelName": "gemini-2.5-flash",
-  "temperature": 0.2,
-  "contextLimit": 1000000,
-  "contextStrategy": "full-context",
-  "objective": "Criar um bot de telegram",
-  "outOfScope": "Envio de spams",
-  "acceptableErrors": "Erros de log menores",
-  "integrations": ["claude"]
-}
+```text
+src/
+  domain/           Invariants, constraints, retrieval and state transitions
+  application/      Use cases, orchestration and ports
+  infrastructure/   Git workspace, filesystem, process and Orca adapters
+  presentation/     CLI argument handling and result adaptation
+  commands/         Inherited interactive SophiaCode commands
+  core/             Inherited LLM, filesystem and orchestration modules
+  index.ts          CLI composition and dispatch
+tests/              Vitest tests
+scripts/            Compiled CLI end-to-end scenarios
+docs/               Guides and engine contracts
+skills/             Portable, reviewable agent instructions
+.kyncode/           Versioned project policy and configuration
 ```
 
-### 2. `sophiAgents/MAP.md`
-Este arquivo é o mapa arquitetural do projeto. Ele descreve a árvore de arquivos, a stack técnica e explica sucintamente o papel de cada arquivo na aplicação.
-Toda vez que uma nova IA iniciar o trabalho, ela deve ler o `MAP.md` para entender em segundos onde reside cada componente sem precisar varrer recursivamente todas as pastas.
+## Local data boundaries
 
-### 3. `sophiAgents/Agents.md`
-Contém as diretrizes e regras operacionais específicas para as IAs. Define:
-- O escopo estrito (o que fazer e o que não fazer).
-- Regras de tratamento de erro.
-- Convenções de escrita de código do projeto.
+| Store | Purpose |
+| --- | --- |
+| `.kyncode/governance.md`, `AGENTS.md`, `CLAUDE.md` | Reviewable project rules and managed agent bridges. |
+| `.kyncode/context.json`, `quality.json`, `registry.json` | Explicit project configuration. |
+| `<git-common-dir>/kyncode/` | Private local runtime records shared by worktrees of a single clone. |
+| `sophiAgents/` | Legacy configuration and generated documentation, not automatically migrated. |
 
----
+New engine records are immutable through the CLI, but a user with filesystem access can modify them. KynCode does not provide cross-machine synchronization or tamper-proof storage. Do not commit API keys, credentials, or raw agent transcripts into project context.
 
-## 🔗 Pontes de Redirecionamento (Root Bridges)
+## Verification
 
-Muitos agentes de desenvolvimento (como **Claude Code**) procuram arquivos de contexto específicos na raiz do repositório (ex: `CLAUDE.md`).
-Para evitar que a raiz do repositório fique poluída com arquivos de configuração de múltiplas IAs, o SophiaCode introduz o conceito de **Root Bridges**.
+Quality execution binds a reviewed spec, configuration, worktree and Git snapshot to results. It blocks completion if evidence is absent, failed or stale. The architecture gate inspects TypeScript/JavaScript imports from `domain` and `application`; it is not a proof of all design principles. It does not cover arbitrary languages, dependencies ignored by Git, environment changes, or adversarial concurrent edits.
 
-Se o usuário selecionar pontes de integração (ex: `claude` ou `opencode`), a ferramenta criará arquivos como `CLAUDE.md` ou `AGENTS.md` na raiz com o seguinte cabeçalho de redirecionamento:
-
-```markdown
-# SophiaCode Redirection
-
-> [!IMPORTANT]
-> This project uses **SophiaCode** for architecture mapping and rules.
-> For the complete objective, file map, out-of-scope rules, and active feature specs,
-> please refer to [sophiAgents/MAP.md](sophiAgents/MAP.md) and [sophiAgents/Agents.md](sophiAgents/Agents.md).
-
----
-```
-
-Se o arquivo já existia, o SophiaCode apenas **insere** este aviso no topo, preservando integralmente as suas instruções pré-existentes.
+Orca is external to KynCode. Its local CLI can be inspected explicitly; observations do not establish successful delivery or authorize access. See the [Harness contract](kyncode/harness.md), [Quality contract](kyncode/quality.md) and [Security policy](../SECURITY.md).
