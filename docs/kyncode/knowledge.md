@@ -11,7 +11,7 @@ O Knowledge Engine v0.9.0 oferece configuração, validação, indexação e bus
 
 ```bash
 kyn knowledge init --vault /caminho/absoluto/do/vault [--namespace slug] [--update] [--project <raiz>]
-kyn knowledge index [--project <raiz>]
+kyn knowledge index [--include-private] [--project <raiz>]
 kyn knowledge search "<consulta>" [--type <tipo>] [--include-proposals] [--include-private] [--limit 10] [--max-chars 12000] [--project <raiz>]
 ```
 
@@ -21,12 +21,14 @@ kyn knowledge search "<consulta>" [--type <tipo>] [--include-proposals] [--inclu
 
 ## Segurança e limites
 
+- **Propriedade exclusiva de namespace:** `init` grava atomicamente `.kyncode-owner.json` (`projectId`, `namespace`, `claimedAt`) em `<vault>/projetos/<namespace>/` e impede que outro projeto reuse o mesmo namespace. `index` e `search` recusam operar se o marcador estiver ausente, adulterado ou pertencer a outro projeto.
+- **Notas privadas protegidas também no `index`:** por padrão, `index` omite caminho, título, ID, tags, proveniência e SHA-256 de notas `visibility: private` (exibindo apenas `omitted.private`); use `--include-private` explicitamente quando autorizado.
 - Validação canônica de raiz e recusa de symlinks em todos os segmentos (arquivos e diretórios), além de `O_NOFOLLOW` na leitura via `readSafeFile`.
 - Ignora diretórios ocultos (`.obsidian`, `.git`, `.trash`, `.env`), arquivos não-`.md` e diretórios de build/dependências.
 - Bloqueia traversal, nomes sensíveis, binários/UTF-8 inválido e padrões comuns de credenciais (sem expor valores suspeitos na saída).
 - Parser próprio e restrito de frontmatter (`schemaVersion: 1`): rejeita tags YAML (`!`), âncoras/aliases (`&`/`*`), merge (`<<:`), tabulações, chaves duplicadas e blocos não suportados.
 - Isolamento estrito entre projetos: `projectId` no frontmatter diferente do escopo/namespace configurado é rejeitado como `foreign_project_note`.
-- Limites: 200 notas, 64 KB por nota, 4 MB de corpus, 8 KB / 120 linhas de frontmatter, consulta até 400 caracteres, até 20 resultados e 64.000 caracteres de saída.
+- Limites globais: 200 notas, 64 KB por nota, 4 MB de corpus, 8 KB / 120 linhas de frontmatter, profundidade máxima 8, até 200 diretórios e 2.000 entradas visitadas, até 100 ocorrências reportadas em `rejected`/`skipped` (com contadores `*Total`/`*Omitted` em `scan`), consulta até 400 caracteres, até 20 resultados e orçamento `--max-chars` (200–64.000) aplicado à **resposta JSON formatada inteira**, incluindo metadados (`coverage.budgetScope: "full-json-response"`).
 - Não altera notas, não faz upload, não chama APIs externas e não injeta conteúdo automaticamente no `kyn prepare`.
 
 ## Próxima fatia (ainda não implementada)

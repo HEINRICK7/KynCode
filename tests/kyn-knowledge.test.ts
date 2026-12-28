@@ -210,11 +210,18 @@ describe('Knowledge Engine domain', () => {
     expect(indexed.notes.map((n) => n.path)).toEqual([
       'arquitetura/ui.md',
       'decisoes/adr-dedup.md',
-      'licoes/priv-dedup.md',
       'propostas/prop-dedup.md',
     ]);
+    expect(indexed.omitted).toEqual({ private: 1 });
     expect(indexed.rejected).toEqual([
       { path: 'licoes/bad-foreign.md', reason: 'foreign_project_note' },
+    ]);
+    const indexedAll = indexKnowledgeCorpus(notes, scope, { includePrivate: true });
+    expect(indexedAll.notes.map((n) => n.path)).toEqual([
+      'arquitetura/ui.md',
+      'decisoes/adr-dedup.md',
+      'licoes/priv-dedup.md',
+      'propostas/prop-dedup.md',
     ]);
 
     const defaultSearch = searchKnowledgeCorpus({
@@ -357,5 +364,179 @@ describe('Knowledge Engine service and filesystem adapter', () => {
       await connectKnowledge(projectA, stateHome)
     ).configStore.load();
     expect(cfg?.readOnly).toBe(true);
+  });
+
+  it('prevents two projects from sharing the same namespace and rejects missing or tampered owner markers', async () => {
+    const base = tempDir('kyn-knowledge-owner-');
+    const vault = join(base, 'vault');
+    const projectA = join(base, 'project-a');
+    const projectB = join(base, 'project-b');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault);
+    mkdirSync(projectA);
+    mkdirSync(projectB);
+    mkdirSync(stateHome);
+
+    const ctxA = await connectKnowledge(projectA, stateHome);
+    const ctxB = await connectKnowledge(projectB, stateHome);
+    const svcA = new KnowledgeService(
+      ctxA.configStore,
+      ctxA.vaultGateway,
+      ctxA.projectId,
+      ctxA.now
+    );
+    const svcB = new KnowledgeService(
+      ctxB.configStore,
+      ctxB.vaultGateway,
+      ctxB.projectId,
+      ctxB.now
+    );
+
+    const initA = await svcA.init({ vaultPath: vault, namespace: 'shared-ns' });
+    await expect(svcB.init({ vaultPath: vault, namespace: 'shared-ns' })).rejects.toThrow(
+      /already owned/i
+    );
+
+    const ownerFile = join(initA.corpusRoot, '.kyncode-owner.json');
+    writeFileSync(
+      ownerFile,
+      JSON.stringify({
+        schemaVersion: 1,
+        projectId: 'f'.repeat(64),
+        namespace: 'shared-ns',
+        claimedAt: '2026-12-28T00:00:00.000Z',
+      })
+    );
+    await expect(svcA.index()).rejects.toThrow(/owner/i);
+    await expect(svcA.search({ query: 'fila' })).rejects.toThrow(/owner/i);
+
+    rmSync(ownerFile);
+    await expect(svcA.index()).rejects.toThrow(/owner/i);
+  });
+
+  it('hides private note metadata completely from default index output', async () => {
+    const base = tempDir('kyn-knowledge-priv-');
+    const vault = join(base, 'vault');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault);
+    mkdirSync(project);
+    mkdirSync(stateHome);
+
+    const ctx = await connectKnowledge(project, stateHome);
+    const svc = new KnowledgeService(ctx.configStore, ctx.vaultGateway, ctx.projectId, ctx.now);
+    const init = await svc.init({ vaultPath: vault, namespace: 'priv-proj' });
+    writeFileSync(
+      join(init.corpusRoot, 'decisoes', 'publica.md'),
+      '# Decisão Pública\nArquitetura aberta.\n'
+    );
+    writeFileSync(
+      join(init.corpusRoot, 'licoes', 'ultra-secreta-path.md'),
+      [
+        '---',
+        'id: nota-ultra-privada',
+        'visibility: private',
+        'title: "Titulo Confidencial X9"',
+        '---',
+        '# Conteúdo confidencial',
+        'Detalhes internos.',
+      ].join('\n')
+    );
+
+    const hidden = await svc.index();
+    const raw = JSON.stringify(hidden);
+    expect(hidden.notes.map((n) => n.path)).toEqual(['decisoes/publica.md']);
+    expect(hidden.omitted).toEqual({ private: 1 });
+    expect(hidden.passages).toBe(1);
+    expect(raw).not.toContain('ultra-secreta-path');
+    expect(raw).not.toContain('nota-ultra-privada');
+    expect(raw).not.toContain('Titulo Confidencial X9');
+
+    const shown = await svc.index({ includePrivate: true });
+    expect(shown.notes.map((n) => n.path)).toEqual([
+      'decisoes/publica.md',
+      'licoes/ultra-secreta-path.md',
+    ]);
+    expect(shown.omitted).toEqual({ private: 0 });
+  });
+
+  it('enforces global directory scan limits for depth, visited directories, visited entries and reported issues', async () => {
+    const base = tempDir('kyn-knowledge-scan-');
+    const vault = join(base, 'vault');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault);
+    mkdirSync(project);
+    mkdirSync(stateHome);
+
+    const ctx = await connectKnowledge(project, stateHome, {
+      maxScanDepth: 2,
+      maxVisitedDirs: 4,
+      maxVisitedEntries: 8,
+      maxReportedIssues: 2,
+    });
+    const svc = new KnowledgeService(ctx.configStore, ctx.vaultGateway, ctx.projectId, ctx.now);
+    const init = await svc.init({ vaultPath: vault, namespace: 'scan-proj' });
+    mkdirSync(join(init.corpusRoot, 'arquitetura', 'd1', 'd2', 'd3'), { recursive: true });
+    writeFileSync(
+      join(init.corpusRoot, 'arquitetura', 'd1', 'd2', 'd3', 'deep.md'),
+      '# Profundo demais\n'
+    );
+    for (let i = 0; i < 6; i++) {
+      writeFileSync(join(init.corpusRoot, 'referencias', `skip-${i}.bin`), 'raw');
+    }
+
+    const idx = await svc.index();
+    expect(idx.scan.truncated).toBe(true);
+    expect(idx.scan.limitReached).not.toBeNull();
+    expect(idx.skipped.length).toBeLessThanOrEqual(2);
+    expect(idx.rejected.length).toBeLessThanOrEqual(2);
+    expect(idx.scan.visitedEntries).toBeLessThanOrEqual(8);
+  });
+
+  it('enforces output budget over the entire formatted JSON response including metadata', async () => {
+    const notes = [
+      {
+        path: 'decisoes/one.md',
+        content: '# Deduplicação Um\n' + 'deduplicação '.repeat(35),
+        sha256: sha('7'),
+        bytes: 500,
+      },
+      {
+        path: 'decisoes/two.md',
+        content: '# Deduplicação Dois\n' + 'deduplicação '.repeat(35),
+        sha256: sha('8'),
+        bytes: 500,
+      },
+    ];
+
+    expect(() =>
+      searchKnowledgeCorpus({
+        notes,
+        projectScope: scope,
+        query: 'deduplicação',
+        maxChars: 200,
+      })
+    ).toThrow(/mandatory/i);
+
+    const single = searchKnowledgeCorpus({
+      notes: [notes[0]],
+      projectScope: scope,
+      query: 'deduplicação',
+      maxChars: 12_000,
+    });
+    const budgetForOne = JSON.stringify(single, null, 2).length + 60;
+    const bounded = searchKnowledgeCorpus({
+      notes,
+      projectScope: scope,
+      query: 'deduplicação',
+      maxChars: budgetForOne,
+    });
+    const serialized = JSON.stringify(bounded, null, 2);
+    expect(serialized.length).toBeLessThanOrEqual(budgetForOne);
+    expect(bounded.results.length).toBe(1);
+    expect(bounded.omitted.budget).toBe(1);
+    expect(bounded.coverage.budgetScope).toBe('full-json-response');
+    expect(bounded.coverage.responseChars).toBe(serialized.length);
   });
 });

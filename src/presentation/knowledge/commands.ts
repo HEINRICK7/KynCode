@@ -33,10 +33,11 @@ export function registerKnowledgeCommands(program: Command): void {
   group
     .command('index')
     .description('Validate the configured Markdown corpus and emit metadata only')
+    .option('--include-private', 'Include private note metadata excluded by default')
     .option('--project <path>', 'Project/worktree root', process.cwd())
-    .action(async ({ project }) => {
+    .action(async ({ includePrivate, project }) => {
       const service = await serviceFor(project);
-      output(await service.index());
+      output(await service.index({ includePrivate: Boolean(includePrivate) }));
     });
 
   group

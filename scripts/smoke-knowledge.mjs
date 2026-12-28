@@ -115,13 +115,25 @@ try {
     '# Beta deduplicação exclusiva\nSomente projeto beta.\n'
   );
 
-  // 3. Index exposes metadata only and reports skipped/rejected entries without leaking content.
+  // 2b. Namespace ownership prevents Project B from claiming Project A's namespace.
+  assert.match(
+    kyn(projectB, ['knowledge', 'init', '--vault', vault, '--namespace', 'alpha'], 1).stderr,
+    /already owned/i
+  );
+
+  // 3. Index exposes metadata only, hides private note metadata by default, and reports scan telemetry.
   const idxA = json(workerA, ['knowledge', 'index']);
   assert.equal(idxA.mode, 'read-only');
   assert.equal(idxA.authority, 'none');
+  assert.equal(idxA.includePrivate, false);
+  assert.deepEqual(idxA.omitted, { private: 1 });
+  assert.ok(!JSON.stringify(idxA).includes('priv.md'));
+  assert.ok(!JSON.stringify(idxA).includes('Privado deduplicação'));
   assert.ok(!JSON.stringify(idxA).includes('abcdefghijklmnopqrstuvwxyz'));
   assert.ok(!JSON.stringify(idxA).includes('Somente projeto beta'));
   assert.ok(idxA.skipped.some((s) => s.path === '.obsidian'));
+  assert.equal(idxA.scan.truncated, false);
+  assert.ok(idxA.scan.visitedEntries > 0);
   assert.deepEqual(
     idxA.rejected.map((r) => r.path).sort(),
     [
@@ -136,8 +148,10 @@ try {
     idxA.rejected.find((r) => r.path === 'referencias/body-leak.md').reason,
     'credential_pattern_detected'
   );
+  const idxAPrivate = json(workerA, ['knowledge', 'index', '--include-private']);
+  assert.ok(idxAPrivate.notes.some((n) => n.path === 'licoes/priv.md'));
 
-  // 4. Deterministic search with provenance, limits, omissions and unreviewed notice.
+  // 4. Deterministic search with provenance, limits, omissions, full-JSON budget and unreviewed notice.
   const s1 = json(projectA, ['knowledge', 'search', 'deduplicação']);
   const s2 = json(workerA, ['knowledge', 'search', 'deduplicação']);
   assert.deepEqual(s1.results, s2.results);
@@ -145,11 +159,27 @@ try {
   assert.equal(s1.untrustedData, true);
   assert.equal(s1.omitted.proposals, 1);
   assert.equal(s1.omitted.private, 1);
+  assert.equal(s1.coverage.budgetScope, 'full-json-response');
   assert.ok(s1.results.every((r) => r.reviewStatus === 'unreviewed'));
   assert.ok(s1.results.some((r) => r.path === 'decisoes/adr-001.md'));
   assert.ok(!JSON.stringify(s1).includes('Somente projeto beta'));
   assert.ok(!JSON.stringify(s1).includes('abcdefghijklmnopqrstuvwxyz'));
   assert.equal(readFileSync(join(projectA, '.kyncode/governance.md'), 'utf8'), policyBefore);
+  assert.match(
+    kyn(projectA, ['knowledge', 'search', 'deduplicação', '--max-chars', '200'], 1).stderr,
+    /mandatory/i
+  );
+  const tightBudget = JSON.stringify(s1, null, 2).length - 20;
+  const boundedOut = kyn(projectA, [
+    'knowledge',
+    'search',
+    'deduplicação',
+    '--max-chars',
+    String(tightBudget),
+  ]).stdout.trim();
+  assert.ok(boundedOut.length <= tightBudget);
+  const boundedJson = JSON.parse(boundedOut);
+  assert.ok(boundedJson.omitted.budget >= 1);
 
   // 5. Project B remains completely isolated from Project A.
   const sB = json(projectB, ['knowledge', 'search', 'deduplicação']);

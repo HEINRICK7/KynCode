@@ -1,12 +1,15 @@
 // Pure application use cases for the read-only Knowledge Engine MVP.
 import {
+  KNOWLEDGE_LIMITS,
   KNOWLEDGE_NOTICE,
+  capIssues,
   indexKnowledgeCorpus,
   searchKnowledgeCorpus,
   validateKnowledgeConfig,
   type KnowledgeConfig,
   type KnowledgeIssue,
   type KnowledgeNoteInput,
+  type KnowledgeScanSummary,
 } from '../../domain/knowledge/model.js';
 
 export interface KnowledgeConfigStore {
@@ -19,28 +22,21 @@ export interface KnowledgeReadResult {
   rejected: KnowledgeIssue[];
   skipped: KnowledgeIssue[];
   corpusBytes: number;
+  scan: Omit<
+    KnowledgeScanSummary,
+    'rejectedTotal' | 'rejectedOmitted' | 'skippedTotal' | 'skippedOmitted'
+  >;
+  maxReportedIssues?: number;
 }
 
 export interface KnowledgeVaultGateway {
   prepareVault(
     vaultPath: string,
-    namespace: string
+    namespace: string,
+    projectId: string,
+    now: string
   ): Promise<{ vaultRoot: string; corpusRoot: string; createdDirectories: string[] }>;
   readCorpus(config: KnowledgeConfig): Promise<KnowledgeReadResult>;
-}
-
-function sortIssues(issues: readonly KnowledgeIssue[]): KnowledgeIssue[] {
-  return [...issues].sort((a, b) =>
-    a.path < b.path
-      ? -1
-      : a.path > b.path
-        ? 1
-        : a.reason < b.reason
-          ? -1
-          : a.reason > b.reason
-            ? 1
-            : 0
-  );
 }
 
 export class KnowledgeService {
@@ -55,7 +51,12 @@ export class KnowledgeService {
     const existing = await this.configStore.load();
     const namespace =
       input.namespace ?? existing?.namespace ?? 'proj-' + this.projectId.slice(0, 12);
-    const prepared = await this.vaultGateway.prepareVault(input.vaultPath, namespace);
+    const prepared = await this.vaultGateway.prepareVault(
+      input.vaultPath,
+      namespace,
+      this.projectId,
+      this.now()
+    );
     if (existing) {
       const sameTarget =
         existing.vaultRoot === prepared.vaultRoot &&
@@ -104,13 +105,18 @@ export class KnowledgeService {
     return validateKnowledgeConfig(config);
   }
 
-  async index() {
+  async index(input?: { includePrivate?: boolean }) {
+    const includePrivate = Boolean(input?.includePrivate);
     const config = await this.requireConfig();
     const corpus = await this.vaultGateway.readCorpus(config);
-    const indexed = indexKnowledgeCorpus(corpus.notes, {
-      projectId: config.projectId,
-      namespace: config.namespace,
-    });
+    const indexed = indexKnowledgeCorpus(
+      corpus.notes,
+      { projectId: config.projectId, namespace: config.namespace },
+      { includePrivate }
+    );
+    const maxIssues = corpus.maxReportedIssues ?? KNOWLEDGE_LIMITS.maxReportedIssues;
+    const cappedRejected = capIssues([...corpus.rejected, ...indexed.rejected], maxIssues);
+    const cappedSkipped = capIssues(corpus.skipped, maxIssues);
     return {
       schemaVersion: 1 as const,
       mode: 'read-only' as const,
@@ -121,6 +127,7 @@ export class KnowledgeService {
       namespace: config.namespace,
       vaultRoot: config.vaultRoot,
       corpusRoot: config.corpusRoot,
+      includePrivate,
       corpusBytes: corpus.corpusBytes,
       // Metadata only — note bodies are never emitted by index.
       notes: indexed.notes.map((note) => ({
@@ -139,8 +146,16 @@ export class KnowledgeService {
         bytes: note.bytes,
       })),
       passages: indexed.passages,
-      rejected: sortIssues([...corpus.rejected, ...indexed.rejected]),
-      skipped: sortIssues(corpus.skipped),
+      omitted: indexed.omitted,
+      scan: {
+        ...corpus.scan,
+        rejectedTotal: cappedRejected.total,
+        rejectedOmitted: cappedRejected.omitted,
+        skippedTotal: cappedSkipped.total,
+        skippedOmitted: cappedSkipped.omitted,
+      },
+      rejected: cappedRejected.items,
+      skipped: cappedSkipped.items,
     };
   }
 
@@ -154,17 +169,16 @@ export class KnowledgeService {
   }) {
     const config = await this.requireConfig();
     const corpus = await this.vaultGateway.readCorpus(config);
-    const result = searchKnowledgeCorpus({
+    return searchKnowledgeCorpus({
       ...input,
       notes: corpus.notes,
       projectScope: { projectId: config.projectId, namespace: config.namespace },
-    });
-    return {
-      ...result,
       projectId: config.projectId,
       namespace: config.namespace,
-      rejected: sortIssues([...corpus.rejected, ...result.rejected]),
-      skipped: sortIssues(corpus.skipped),
-    };
+      readerRejected: corpus.rejected,
+      skipped: corpus.skipped,
+      scan: corpus.scan,
+      maxReportedIssues: corpus.maxReportedIssues ?? KNOWLEDGE_LIMITS.maxReportedIssues,
+    });
   }
 }

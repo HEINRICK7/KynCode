@@ -10,11 +10,16 @@ import type {
 import {
   KNOWLEDGE_CATEGORIES,
   KNOWLEDGE_LIMITS,
+  KNOWLEDGE_OWNER_FILENAME,
   validateKnowledgeConfig,
+  validateKnowledgeNamespaceOwner,
   validateKnowledgeRelativePath,
   type KnowledgeConfig,
   type KnowledgeIssue,
+  type KnowledgeNamespaceOwner,
   type KnowledgeNoteInput,
+  type KnowledgeScanLimitReached,
+  type KnowledgeScanLimits,
 } from '../../domain/knowledge/model.js';
 import { identifier } from '../../domain/shared/record-validation.js';
 import { openMemoryWorkspace } from '../memory/workspace.js';
@@ -157,8 +162,108 @@ async function ensureChildDir(
   return { path: next, created };
 }
 
+async function readOwnerFile(corpusRoot: string): Promise<KnowledgeNamespaceOwner | null> {
+  const ownerPath = join(corpusRoot, KNOWLEDGE_OWNER_FILENAME);
+  let stat;
+  try {
+    stat = await lstat(ownerPath);
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 4_096)
+    throw new Error('Knowledge namespace owner marker is invalid or unsafe.');
+  const handle = await open(ownerPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const opened = await handle.stat();
+    if (!opened.isFile() || opened.size > 4_096)
+      throw new Error('Knowledge namespace owner marker is invalid or unsafe.');
+    const raw = await handle.readFile();
+    return validateKnowledgeNamespaceOwner(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw))
+    );
+  } catch (error) {
+    throw new Error('Knowledge namespace owner marker is unreadable or invalid.', { cause: error });
+  } finally {
+    await handle.close();
+  }
+}
+
+async function claimNamespaceOwner(
+  corpusRoot: string,
+  projectId: string,
+  namespace: string,
+  now: string
+): Promise<void> {
+  const existing = await readOwnerFile(corpusRoot);
+  if (existing) {
+    if (existing.projectId !== projectId || existing.namespace !== namespace) {
+      throw new Error(
+        'Knowledge namespace is already owned by another project; choose a distinct --namespace.'
+      );
+    }
+    return;
+  }
+  const owner = validateKnowledgeNamespaceOwner({
+    schemaVersion: 1,
+    projectId,
+    namespace,
+    claimedAt: now,
+  });
+  const target = join(corpusRoot, KNOWLEDGE_OWNER_FILENAME);
+  const temp = join(corpusRoot, '.pending-owner-' + randomUUID());
+  try {
+    const handle = await open(temp, 'wx', 0o600);
+    try {
+      await handle.writeFile(JSON.stringify(owner, null, 2) + '\n', 'utf8');
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+    try {
+      // Atomic create-only link prevents two concurrent projects from claiming one namespace.
+      await link(temp, target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        const winner = await readOwnerFile(corpusRoot);
+        if (!winner || winner.projectId !== projectId || winner.namespace !== namespace) {
+          throw new Error(
+            'Knowledge namespace is already owned by another project; choose a distinct --namespace.'
+          );
+        }
+        return;
+      }
+      throw error;
+    }
+  } finally {
+    await rm(temp, { force: true });
+  }
+}
+
+async function verifyNamespaceOwner(
+  corpusRoot: string,
+  projectId: string,
+  namespace: string
+): Promise<void> {
+  const owner = await readOwnerFile(corpusRoot);
+  if (!owner || owner.projectId !== projectId || owner.namespace !== namespace) {
+    throw new Error('Knowledge namespace ownership mismatch or missing owner marker.');
+  }
+}
+
 class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
-  async prepareVault(vaultPath: string, rawNamespace: string) {
+  private readonly limits: KnowledgeScanLimits;
+
+  constructor(scanLimits?: Partial<KnowledgeScanLimits>) {
+    this.limits = {
+      maxScanDepth: scanLimits?.maxScanDepth ?? KNOWLEDGE_LIMITS.maxScanDepth,
+      maxVisitedEntries: scanLimits?.maxVisitedEntries ?? KNOWLEDGE_LIMITS.maxVisitedEntries,
+      maxVisitedDirs: scanLimits?.maxVisitedDirs ?? KNOWLEDGE_LIMITS.maxVisitedDirs,
+      maxReportedIssues: scanLimits?.maxReportedIssues ?? KNOWLEDGE_LIMITS.maxReportedIssues,
+    };
+  }
+
+  async prepareVault(vaultPath: string, rawNamespace: string, projectId: string, now: string) {
     if (!vaultPath || !vaultPath.trim()) throw new Error('Provide an explicit --vault path.');
     const namespace = identifier(rawNamespace);
     const candidate = resolve(vaultPath);
@@ -177,6 +282,9 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
     const corpusRoot = await realpath(projectDir.path);
     if (!insideBase(vaultRoot, corpusRoot))
       throw new Error('Resolved knowledge corpus escapes the selected vault root.');
+
+    // Verify or claim exclusive namespace ownership before touching category directories.
+    await claimNamespaceOwner(corpusRoot, projectId, namespace, now);
 
     for (const category of KNOWLEDGE_CATEGORIES) {
       const dir = await ensureChildDir(corpusRoot, category);
@@ -198,16 +306,41 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
     if (!insideBase(vaultRoot, corpusRoot) || corpusRoot !== config.corpusRoot)
       throw new Error('Knowledge corpus root escapes or no longer matches the configured vault.');
 
+    await verifyNamespaceOwner(corpusRoot, config.projectId, config.namespace);
+
     const notes: KnowledgeNoteInput[] = [];
     const rejected: KnowledgeIssue[] = [];
     const skipped: KnowledgeIssue[] = [];
     let corpusBytes = 0;
+    let visitedEntries = 0;
+    let visitedDirs = 0;
+    let maxDepthReached = 0;
+    let truncated = false;
+    let limitReached: KnowledgeScanLimitReached = null;
 
-    const walk = async (dir: string, relPrefix: string): Promise<void> => {
+    const markLimit = (reason: Exclude<KnowledgeScanLimitReached, null>) => {
+      truncated = true;
+      if (limitReached === null) limitReached = reason;
+    };
+
+    const walk = async (dir: string, relPrefix: string, depth: number): Promise<void> => {
+      if (visitedDirs >= this.limits.maxVisitedDirs) {
+        markLimit('max_visited_dirs');
+        return;
+      }
+      visitedDirs++;
+      if (depth > maxDepthReached) maxDepthReached = depth;
+
       const entries = (await readdir(dir, { withFileTypes: true })).sort((a, b) =>
         a.name < b.name ? -1 : a.name > b.name ? 1 : 0
       );
       for (const entry of entries) {
+        if (depth === 0 && entry.name === KNOWLEDGE_OWNER_FILENAME) continue;
+        if (visitedEntries >= this.limits.maxVisitedEntries) {
+          markLimit('max_visited_entries');
+          return;
+        }
+        visitedEntries++;
         const relPath = relPrefix ? relPrefix + '/' + entry.name : entry.name;
         const fullPath = join(dir, entry.name);
         if (entry.name.startsWith('.')) {
@@ -224,7 +357,13 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
             skipped.push({ path: relPath, reason: 'ignored_directory' });
             continue;
           }
-          await walk(fullPath, relPath);
+          if (depth >= this.limits.maxScanDepth) {
+            markLimit('max_depth');
+            skipped.push({ path: relPath, reason: 'max_depth_reached' });
+            continue;
+          }
+          await walk(fullPath, relPath, depth + 1);
+          if (truncated && limitReached === 'max_visited_entries') return;
           continue;
         }
         if (!stat.isFile()) {
@@ -246,10 +385,12 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
           continue;
         }
         if (notes.length >= KNOWLEDGE_LIMITS.maxNotes) {
+          markLimit('max_notes');
           rejected.push({ path: relPath, reason: 'corpus_note_limit_exceeded' });
           continue;
         }
         if (corpusBytes + stat.size > KNOWLEDGE_LIMITS.maxCorpusBytes) {
+          markLimit('max_corpus_bytes');
           rejected.push({ path: relPath, reason: 'corpus_size_limit_exceeded' });
           continue;
         }
@@ -281,12 +422,23 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
       }
     };
 
-    await walk(corpusRoot, '');
-    return { notes, rejected, skipped, corpusBytes };
+    await walk(corpusRoot, '', 0);
+    return {
+      notes,
+      rejected,
+      skipped,
+      corpusBytes,
+      scan: { visitedEntries, visitedDirs, maxDepthReached, truncated, limitReached },
+      maxReportedIssues: this.limits.maxReportedIssues,
+    };
   }
 }
 
-export async function connectKnowledge(projectPath: string, stateHome?: string) {
+export async function connectKnowledge(
+  projectPath: string,
+  stateHome?: string,
+  scanLimits?: Partial<KnowledgeScanLimits>
+) {
   const workspace = await openMemoryWorkspace(projectPath, stateHome);
   return {
     workspace,
@@ -296,7 +448,7 @@ export async function connectKnowledge(projectPath: string, stateHome?: string) 
       [...workspace.storage.prefix, 'knowledge', 'v1'],
       workspace.storage.createBase
     ),
-    vaultGateway: new LocalKnowledgeVaultGateway(),
+    vaultGateway: new LocalKnowledgeVaultGateway(scanLimits),
     now: () => new Date().toISOString(),
   };
 }
