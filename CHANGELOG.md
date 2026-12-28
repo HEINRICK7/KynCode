@@ -1,5 +1,13 @@
 # KynCode — Changelog
 
+## [0.6.0] - 2026-12-28
+
+- Insights históricos de qualidade/Harness, falhas recorrentes, métricas por perfil e cobertura explícita de uso.
+- Recibos locais de uso por tentativa encerrada; orçamento consultivo, sem coleta de provider.
+- Propostas determinísticas e revisões imutáveis por digest de evidências; nenhuma alteração de política automática.
+- Registry de metadados de skills/MCPs com proveniência, aprovação por digest e revogação; sem instalação ou execução.
+- Skills portáteis de governança e design, testes E2E de análise e registry.
+
 ## [0.5.0] - 2026-12-28
 
 - Agent Harness: tentativas limitadas, prazo lógico, pausa/falha/retomada/cancelamento, histórico e proteção contra corrida.

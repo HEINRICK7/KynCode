@@ -2,7 +2,7 @@
 
 Infraestrutura local-first de governança, contexto e continuidade para agentes de desenvolvimento. O Orca continua responsável por execução, terminais, worktrees e orquestração; KynCode oferece instruções e contexto consistentes para os agentes.
 
-**Status:** versão de desenvolvimento (0.5.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização. A memória local é persistente e compartilhada entre worktrees do mesmo clone Git; não sincroniza clones remotos.
+**Status:** versão de desenvolvimento (0.6.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização. A memória local é persistente e compartilhada entre worktrees do mesmo clone Git; não sincroniza clones remotos.
 
 ## Instalação local
 
@@ -89,6 +89,16 @@ kyn harness observe UUID_DO_HARNESS
 
 O Harness registra tentativas, observações opcionais do Orca, prazo lógico, pausas, falhas, retomadas e conclusão associada a uma spec concluída e a evidência atual. Não lança nem encerra processos e não substitui o Orca. Use `kyn harness orca-probe` para verificar as respostas da CLI no host local. Consulte o [contrato Harness](docs/kyncode/harness.md) para a sequência completa, limites, exemplo de setup e recuperação.
 
+## Learning & Observability: métricas e melhoria revisada
+
+```bash
+kyn insights report --workflow pix-monitor
+kyn learning proposals
+kyn registry list
+```
+
+A versão 0.6 agrega evidências históricas locais, distingue falhas e invalidações, e cria propostas vinculadas a IDs de recibos. O uso de modelos só é registrado via relatório explicitamente fornecido; ausência não significa zero e orçamento é consultivo. Aprovações do registry são vinculadas aos metadados e SHA-256 do arquivo local; não conectam MCPs ou instalam skills. Consulte [Learning](docs/kyncode/learning.md) e [Registry](docs/kyncode/registry.md). Duas skills portáteis do KynCode ficam inicialmente pendentes de revisão.
+
 ## Compatibilidade e créditos
 
 Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.com/DI3G0Amador/sophiaCode), commit [2c07fa4](https://github.com/DI3G0Amador/sophiaCode/tree/2c07fa4a3fb9840f59522611aec35eeee1f09adf), sob licença MIT. Mantemos a licença e os comandos originais: `init`, `mvp`, `task`, `dev`, `skill`, `bridge`, `validate`, `jira`, `jira-mcp`, `chat`. O armazenamento `sophiAgents/` e configurações legadas não foram migrados. Esses fluxos podem exigir modelo, chaves e confirmação; consulte a [documentação original](https://github.com/DI3G0Amador/sophiaCode/blob/2c07fa4a3fb9840f59522611aec35eeee1f09adf/README.pt.md).
@@ -103,6 +113,7 @@ npm run test:memory:e2e
 npm run test:quality:e2e
 npm run test:context:e2e
 npm run test:harness:e2e
+npm run test:learning:e2e
 npm run lint
 npm run format:check
 ```

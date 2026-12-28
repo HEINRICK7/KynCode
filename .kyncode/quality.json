@@ -10,6 +10,7 @@
     {"id": "memory-e2e", "kind": "command", "program": "npm", "args": ["run", "test:memory:e2e"], "timeoutMs": 120000},
     {"id": "quality-e2e", "kind": "command", "program": "npm", "args": ["run", "test:quality:e2e"], "timeoutMs": 120000},
     {"id": "context-e2e", "kind": "command", "program": "npm", "args": ["run", "test:context:e2e"], "timeoutMs": 120000},
-    {"id": "harness-e2e", "kind": "command", "program": "npm", "args": ["run", "test:harness:e2e"], "timeoutMs": 120000}
+    {"id": "harness-e2e", "kind": "command", "program": "npm", "args": ["run", "test:harness:e2e"], "timeoutMs": 120000},
+    {"id": "learning-e2e", "kind": "command", "program": "npm", "args": ["run", "test:learning:e2e"], "timeoutMs": 120000}
   ]
 }

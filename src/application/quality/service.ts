@@ -56,6 +56,13 @@ export class QualityService {
       throw new Error('Invalid quality record identity or project scope.');
     return records;
   }
+  /** Historical evidence only; never claim current approval from this read. */
+  async auditHistory() {
+    const specs = await this.scoped(this.stores.specs, validateSpecification);
+    const runs = await this.scoped(this.stores.runs, validateRun);
+    const completions = await this.scoped(this.stores.completions, validateCompletion);
+    return { specs, runs, completions };
+  }
   async list(workflow?: string) {
     if (workflow !== undefined) validateWorkflow(workflow);
     return (await this.scoped(this.stores.specs, validateSpecification)).filter(

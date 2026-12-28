@@ -115,6 +115,10 @@ export class HarnessService {
       checkpointId: input.checkpointId ?? null,
     });
   }
+  /** Validated immutable event groups for local analysis; no Orca or Git snapshot calls. */
+  async auditHistory() {
+    return [...(await this.histories()).values()];
+  }
   async list() {
     return [...(await this.histories()).values()]
       .map((events) => {

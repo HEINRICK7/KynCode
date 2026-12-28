@@ -1,4 +1,4 @@
-# Integração com Orca: v0.5
+# Integração com Orca: v0.6
 
 KynCode não substitui o Orca nem precisa de um fork dele. O Orca executa agentes em worktrees e mantém as convenções de memória/hooks de Claude Code e Codex. KynCode cria um bloco de instruções que essas ferramentas podem ler ao serem iniciadas.
 
@@ -32,6 +32,10 @@ Na v0.4, revise `.kyncode/context.json` e execute `kyn index` para inspecionar o
 ## Agent Harness
 
 Na v0.5, `kyn harness start` associa uma spec ao agente já iniciado e ao ID de sessão fornecido pelo operador. `kyn harness context` compõe contexto, checkpoint e estado de qualidade. A inspeção opt-in com `kyn harness orca-probe` e `kyn harness observe` usa os comandos oficiais de leitura da CLI do Orca, sem lançar agentes. Pausa, falha, retomada, limite de tentativas e prazo lógico persistem em histórico local; a conclusão exige a evidência atual do Quality Engine. Consulte [Harness](harness.md) para fluxo, exemplos, limitações e trecho orca.yaml revisável. A integração de runtime foi testada com fixture, ainda não com o aplicativo real.
+
+## Métricas e aprendizado local
+
+Na v0.6, `kyn insights report` analisa o histórico local do clone sem consultar o runtime. `kyn usage record` aceita medições explicitamente fornecidas para tentativas encerradas, não importa billing do Orca/provider. `kyn learning proposals` apresenta recorrências revisáveis; `kyn registry list` descobre metadados de skills/MCPs, sem ativação. Consulte [Learning](learning.md) e [Registry](registry.md).
 
 ## O que falta
 

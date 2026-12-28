@@ -1,6 +1,6 @@
 {
   "name": "kyncode",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "main": "dist/index.js",
   "type": "module",
   "bin": {
@@ -14,7 +14,8 @@
     "config",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "skills"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -28,7 +29,8 @@
     "test:memory:e2e": "node scripts/smoke-memory.mjs",
     "test:quality:e2e": "node scripts/smoke-quality.mjs",
     "test:context:e2e": "node scripts/smoke-context.mjs",
-    "test:harness:e2e": "node scripts/smoke-harness.mjs"
+    "test:harness:e2e": "node scripts/smoke-harness.mjs",
+    "test:learning:e2e": "node scripts/smoke-learning.mjs"
   },
   "keywords": [],
   "author": "",

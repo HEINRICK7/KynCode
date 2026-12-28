@@ -49,3 +49,6 @@ jobs:
 
       - name: Test Agent Harness (CLI)
         run: npm run test:harness:e2e
+
+      - name: Test Learning and Registry (CLI)
+        run: npm run test:learning:e2e

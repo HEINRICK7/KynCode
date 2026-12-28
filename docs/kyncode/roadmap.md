@@ -79,8 +79,23 @@ Critério: agente novo executa planejamento, implementação e qualidade no Orca
 
 Ver [contrato de Harness](harness.md).
 
-## Próxima fase: 6 — Aprendizado e observabilidade
+## Fase 6 — Aprendizado e observabilidade
 Registry de skills/MCPs com autorização e proveniência; telemetria local opt-in, métricas de custo somente se o agente expuser dados confiáveis, geração de propostas de melhoria e governança de design. Nunca enviar código ou memória para terceiros sem consentimento explícito.
+
+- [x] Métricas históricas locais por workflow, gate/configuração e agente, com invalidações e proveniência.
+- [x] Uso opt-in por tentativa encerrada, fonte declarada, cobertura e orçamento consultivo.
+- [x] Recomendações determinísticas de investigação de recorrências, revisão imutável vinculada à evidência, sem modificar política.
+- [x] Registry local de skill/MCP com SHA-256, revisão, revogação e referências remotas não verificadas, sem conectar/instalar.
+- [x] Duas skills portáteis de governança e design para revisão explícita.
+- [x] E2E local em worktrees com qualidade, retomada, consumo declarado, propostas e registry.
+- [ ] Importadores de uso autenticados por fornecedor, monitoramento em tempo real e dashboard de observabilidade.
+- [ ] Avaliar aprendizado e eficiência em tarefas reais comparáveis; não concluir causalidade a partir das contagens.
+- [ ] Integrar e validar no Orca real, sem instalar hooks ou habilitar ferramentas automaticamente.
+
+Ver [Learning](learning.md) e [Registry](registry.md).
+
+## Próxima fase: 7 — Validação integrada e maturidade
+Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar o fork remoto com histórico preservado. Só então propor automação de lifecycle, painel de observabilidade ou publicação externa.
 
 ## Arquitetura de evolução
 Novos módulos ficam sob src/domain, src/application, src/infrastructure e src/presentation conforme necessidade real. A composição ocorre na CLI. Preservar código legado até teste de regressão e migração explícita. Nada de monorepo ou banco de dados antes de necessidade concreta.
