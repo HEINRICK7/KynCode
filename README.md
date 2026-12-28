@@ -7,7 +7,7 @@ KynCode is a local-first agent harness for teams that already use Orca, Codex, C
 [Português (Brasil)](README.pt.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Development preview — v0.10.0.** The local CLI, worktree flows and governed Knowledge Engine (`propose`, `review`, `export`, opt-in `prepare --include-knowledge`) are implemented and automatically tested. Live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
+> **Development preview — v0.10.1.** The local CLI, worktree flows and governed Knowledge Engine (`authority`, `reviewer`, `propose`, `review`, `head`, `export`, opt-in `prepare --include-knowledge`) are implemented and automatically tested. Live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
 
 ## Why KynCode?
 
