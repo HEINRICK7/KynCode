@@ -25,16 +25,101 @@ export interface UsageRecord extends UsageDraft {
   worktreeId: string;
   recordedAt: string;
 }
-export interface LearningReview {
+
+export function ed25519PublicKey(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]{59}=$/.test(value))
+    throw new Error('Invalid Ed25519 public key encoding.');
+  return value;
+}
+
+export function ed25519Signature(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(value))
+    throw new Error('Invalid Ed25519 signature encoding.');
+  return value;
+}
+
+export function assertLearningHumanReviewer(reviewer: string): string {
+  const validated = label(reviewer, 128);
+  if (
+    /^(?:agent:|bot:|ai:|llm:|assistant(?:$|[:._-])|codex(?:$|[:._-])|claude(?:$|[:._-])|opencode(?:$|[:._-])|orca(?:$|[:._-])|antigravity(?:$|[:._-])|gemini(?:$|[:._-])|gpt(?:$|[:._-])|copilot(?:$|[:._-])|cursor(?:$|[:._-]))/i.test(
+      validated
+    )
+  ) {
+    throw new Error('Self-approval forbidden: agent identities cannot review learning proposals.');
+  }
+  return validated;
+}
+
+export interface LearningReviewerBinding {
   schemaVersion: 1;
+  id: string;
+  projectId: string;
+  reviewer: string;
+  publicKey: string;
+  keyFingerprint: string;
+  registeredAt: string;
+}
+
+export function validateLearningReviewerBinding(input: unknown): LearningReviewerBinding {
+  const v = exactObject(input, [
+    'schemaVersion',
+    'id',
+    'projectId',
+    'reviewer',
+    'publicKey',
+    'keyFingerprint',
+    'registeredAt',
+  ]);
+  if (v.schemaVersion !== 1) throw new Error('Invalid learning reviewer binding schema.');
+  return {
+    schemaVersion: 1,
+    id: validateId(v.id),
+    projectId: digest(v.projectId),
+    reviewer: assertLearningHumanReviewer(String(v.reviewer)),
+    publicKey: ed25519PublicKey(v.publicKey),
+    keyFingerprint: digest(v.keyFingerprint),
+    registeredAt: instant(v.registeredAt),
+  };
+}
+
+export function learningReviewChallengePayload(input: {
+  projectId: string;
+  worktreeId: string;
+  proposalId: string;
+  decision: 'accept' | 'dismiss';
+  reviewer: string;
+  reviewerPublicKey: string;
+  note: string;
+  recordedAt: string;
+}) {
+  return [
+    'kyncode:learning-review-signature:v1',
+    input.projectId,
+    input.worktreeId,
+    input.proposalId,
+    input.decision,
+    input.reviewer,
+    input.reviewerPublicKey,
+    input.note,
+    input.recordedAt,
+  ] as const;
+}
+
+export interface LearningReview {
+  schemaVersion: 2;
   id: string;
   projectId: string;
   worktreeId: string;
   recordedAt: string;
   proposalId: string;
   decision: 'accept' | 'dismiss';
+  reviewer: string;
+  reviewerPublicKey: string;
+  challenge: string;
+  signature: string;
   note: string;
 }
+
 const usageKeys = [
   'harnessId',
   'attempt',
@@ -86,17 +171,32 @@ export function validateUsage(input: unknown): UsageRecord {
   };
 }
 export function validateReview(input: unknown): LearningReview {
-  const v = exactObject(input, [...recordKeys, 'proposalId', 'decision', 'note']);
-  if (v.schemaVersion !== 1 || (v.decision !== 'accept' && v.decision !== 'dismiss'))
-    throw new Error('Invalid learning review.');
+  const v = exactObject(input, [
+    ...recordKeys,
+    'proposalId',
+    'decision',
+    'reviewer',
+    'reviewerPublicKey',
+    'challenge',
+    'signature',
+    'note',
+  ]);
+  if (v.schemaVersion !== 2 || (v.decision !== 'accept' && v.decision !== 'dismiss'))
+    throw new Error(
+      'Invalid or unsigned learning review; schemaVersion 2 with Ed25519 signature is required.'
+    );
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: validateId(v.id),
     projectId: digest(v.projectId),
     worktreeId: digest(v.worktreeId),
     recordedAt: instant(v.recordedAt),
     proposalId: digest(v.proposalId),
     decision: v.decision,
+    reviewer: assertLearningHumanReviewer(String(v.reviewer)),
+    reviewerPublicKey: ed25519PublicKey(v.reviewerPublicKey),
+    challenge: digest(v.challenge),
+    signature: ed25519Signature(v.signature),
     note: shortText(v.note),
   };
 }

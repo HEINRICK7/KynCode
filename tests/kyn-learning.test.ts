@@ -1,7 +1,15 @@
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { analyze, suggestions, type AuditInput } from '../src/domain/learning/analytics.js';
-import { validateUsageDraft } from '../src/domain/learning/records.js';
+import {
+  assertLearningHumanReviewer,
+  learningReviewChallengePayload,
+  validateReview,
+  validateUsageDraft,
+} from '../src/domain/learning/records.js';
 import { validateRegistryManifest } from '../src/domain/registry/model.js';
+import { hashRecord, stableRecordId } from '../src/infrastructure/storage/stable-id.js';
+import { ed25519Verifier } from '../src/infrastructure/runtime/workspace.js';
 import type { QualityRun, Specification } from '../src/domain/quality/model.js';
 import { validateHarnessEvent } from '../src/domain/harness/model.js';
 const projectId = 'a'.repeat(64),
@@ -269,5 +277,76 @@ describe('metrics invariants', () => {
       /unique closed attempt/i
     );
     expect(() => analyze({ ...closed, histories: [] }, now)).toThrow(/unique closed attempt/i);
+  });
+});
+
+describe('Ed25519 authenticated learning reviews', () => {
+  it('rejects unsigned v1 reviews, agent identities, wrong signatures and metadata tampering', () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const attacker = generateKeyPairSync('ed25519');
+    const pubBase64 = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const proposalId = 'e'.repeat(64);
+    const challenge = hashRecord(
+      learningReviewChallengePayload({
+        projectId,
+        worktreeId,
+        proposalId,
+        decision: 'accept',
+        reviewer: 'human:alice',
+        reviewerPublicKey: pubBase64,
+        note: 'Investigate regression',
+        recordedAt: now,
+      })
+    );
+    const sigBase64 = sign(null, Buffer.from(challenge, 'utf8'), privateKey).toString('base64');
+    const wrongSig = sign(null, Buffer.from(challenge, 'utf8'), attacker.privateKey).toString(
+      'base64'
+    );
+
+    // Unsigned schemaVersion 1 must be refused.
+    expect(() =>
+      validateReview({
+        schemaVersion: 1,
+        id: stableRecordId('learning-review', proposalId),
+        projectId,
+        worktreeId,
+        recordedAt: now,
+        proposalId,
+        decision: 'accept',
+        note: 'Unsigned legacy',
+      })
+    ).toThrow(/unexpected or missing|unsigned|schemaVersion 2/i);
+
+    for (const bad of ['agent:codex', 'codex', 'claude', 'antigravity', 'gemini', 'copilot']) {
+      expect(() => assertLearningHumanReviewer(bad)).toThrow(/self-approval|agent/i);
+    }
+
+    const valid = validateReview({
+      schemaVersion: 2,
+      id: stableRecordId('learning-review', proposalId),
+      projectId,
+      worktreeId,
+      recordedAt: now,
+      proposalId,
+      decision: 'accept',
+      reviewer: 'human:alice',
+      reviewerPublicKey: pubBase64,
+      challenge,
+      signature: sigBase64,
+      note: 'Investigate regression',
+    });
+    expect(ed25519Verifier.verify(valid.reviewerPublicKey, valid.challenge, valid.signature)).toBe(
+      true
+    );
+    expect(ed25519Verifier.verify(valid.reviewerPublicKey, valid.challenge, wrongSig)).toBe(false);
+
+    // Tampered note changes challenge digest and fails verification.
+    const tamperedChallenge = hashRecord(
+      learningReviewChallengePayload({ ...valid, note: 'Tampered note' })
+    );
+    expect(tamperedChallenge).not.toBe(valid.challenge);
+    expect(
+      ed25519Verifier.verify(valid.reviewerPublicKey, tamperedChallenge, valid.signature)
+    ).toBe(false);
   });
 });
