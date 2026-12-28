@@ -135,7 +135,8 @@ O HTML é um snapshot offline sem scripts externos. Exporte fora do worktree par
 - Gates são comandos locais revisados no fluxo Quality, não interceptados automaticamente pelo preflight de ações. Revise os scripts e dependências. A proteção administrativa se aplica ao contrato, não impede alterações do mantenedor humano fora dele.
 - Recibos locais não autenticam identidades nem oferecem storage inviolável. Quem tem acesso ao filesystem pode modificá-los.
 - Conflitos são sobreposições potenciais, não merge conflicts comprovados. Não há transação global entre o audit, alterações concorrentes de outros processos e a publicação da conclusão. Pausa, falha e expiração mantêm reserva até encerramento.
-- Sem importação automática de consumo, controle de cobrança ou teste visual automatizado. Checklist é manual; orçamento depende de medições honestas.
+- Sem importação automática de consumo, controle de cobrança ou teste visual automatizado. Checklist é manual; orçamento depende de medições honestas. Em hosts onde o Orca/provedor não expõe tokens medidos por tentativa, defina `tokenLimit: null` (em vez de fabricar valores).
+- Ferramentas externas do host (por exemplo, indexadores globais como `graft`) podem criar arquivos não rastreados como `.gitignore` ou `.ignore`, que a auditoria estrita sinaliza corretamente como `outside_scope`.
 - Integração real de hooks e execução com a versão instalada do Orca permanece para validação. Os E2E usam Git/CLI reais e fixture no teste de Orca, não um agente real.
 
 ## Evolução 0.8

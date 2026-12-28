@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { HarnessService } from '../src/application/harness/service.js';
 import {
   replay,
   statusAt,
@@ -130,5 +131,73 @@ describe('Orca observations are evidence, not completion', () => {
       11
     );
     expect(statusAt(replay([orcaStart, observed, later]), later.at)).toBe('expired');
+  });
+
+  it('never treats Orca done observation as delivery approval in HarnessService.finish', async () => {
+    const session = 'orca_session_id:5a0ea74e-0e38-4e29-b7b7-08747282b1ad';
+    const events: HarnessEvent[] = [];
+    let seq = 0;
+    const service = new HarnessService(
+      {
+        list: async () => [...events],
+        append: async (entry) => {
+          events.push(entry);
+        },
+      },
+      scope,
+      {
+        plan: async () => {
+          throw new Error('not used');
+        },
+        status: async () =>
+          ({
+            spec: {
+              id: specId,
+              projectId: scope.projectId,
+              workflow: 'pix',
+            },
+            state: 'planned',
+            run: null,
+            completion: null,
+          }) as Awaited<ReturnType<ConstructorParameters<typeof HarnessService>[2]['status']>>,
+      },
+      {
+        show: async () => {
+          throw new Error('not used');
+        },
+      },
+      () => runId,
+      (id, n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+      () => '2026-12-28T09:0' + String(Math.min(9, ++seq)) + ':00.000Z'
+    );
+    events.push(
+      validateHarnessEvent({
+        schemaVersion: 1,
+        id: '00000000-0000-4000-8000-000000000001',
+        runId,
+        seq: 1,
+        at: '2026-12-28T09:00:00.000Z',
+        ...scope,
+        type: 'started',
+        data: {
+          specId,
+          workflow: 'pix',
+          agent: 'orca',
+          session,
+          maxAttempts: 2,
+          timeoutMinutes: 60,
+          snapshot,
+          checkpointId: null,
+        },
+      })
+    );
+    const observed = await service.observe(runId, async () => ({
+      state: 'done',
+      workingMode: 'unknown',
+      mainAgentState: 'done',
+    }));
+    expect(observed.status).toBe('running');
+    expect(observed.lastObservation).toMatchObject({ state: 'done', mainAgentState: 'done' });
+    await expect(service.finish(runId, receipt)).rejects.toThrow(/completed specification/i);
   });
 });

@@ -56,10 +56,60 @@ export async function probeOrca(root: string) {
 function observedState(value: unknown): OrcaObservation['state'] {
   return value === 'working' || value === 'done' ? value : 'unknown';
 }
+function normalizeSessionId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  return trimmed.startsWith('orca_session_id:')
+    ? trimmed.slice('orca_session_id:'.length)
+    : trimmed;
+}
+function aggregateState(states: readonly OrcaObservation['state'][]): OrcaObservation['state'] {
+  if (states.length === 0) return 'unknown';
+  if (states.includes('working')) return 'working';
+  if (states.every((state) => state === 'done')) return 'done';
+  return 'unknown';
+}
 /** Normalize only known documented fields. Unknown versions/fields remain unknown; no raw JSON is stored. */
-export function normalizeOrcaObservation(body: JsonRecord): OrcaObservation {
+export function normalizeOrcaObservation(
+  body: JsonRecord,
+  expectedSession?: string
+): OrcaObservation {
+  const unknown: OrcaObservation = {
+    state: 'unknown',
+    workingMode: 'unknown',
+    mainAgentState: 'unknown',
+  };
   const result = object(body.result) ?? body;
+  const expected = expectedSession !== undefined ? normalizeSessionId(expectedSession) : null;
+  const topSession = normalizeSessionId(result.orcaSessionId ?? result.sessionId);
+  if (expected !== null && topSession !== null && topSession !== expected) return unknown;
+
+  if (Array.isArray(result.places)) {
+    const places = result.places.map(object).filter((place): place is JsonRecord => place !== null);
+    const matching = places.filter((place) => {
+      const placeSession = normalizeSessionId(place.orcaSessionId ?? place.sessionId);
+      if (expected !== null) {
+        return placeSession !== null ? placeSession === expected : topSession === expected;
+      }
+      if (topSession !== null) {
+        return placeSession === null || placeSession === topSession;
+      }
+      return true;
+    });
+    if (matching.length === 0) return unknown;
+    return {
+      state: aggregateState(matching.map((place) => observedState(place.state))),
+      workingMode: matching.some((place) => place.workingMode === 'monitoring')
+        ? 'monitoring'
+        : 'unknown',
+      mainAgentState: aggregateState(matching.map((place) => observedState(place.mainAgentState))),
+    };
+  }
+
   const agent = object(result.agent) ?? result;
+  const legacySession = normalizeSessionId(agent.orcaSessionId ?? agent.sessionId ?? agent.session);
+  if (expected !== null && legacySession !== null && legacySession !== expected) return unknown;
   return {
     state: observedState(agent.state),
     workingMode: agent.workingMode === 'monitoring' ? 'monitoring' : 'unknown',
@@ -77,5 +127,5 @@ export async function observeOrcaSession(root: string, session: string): Promise
   ]);
   if (response.status !== 'responded' || !response.body)
     throw new Error('Orca observation unavailable: ' + response.status);
-  return normalizeOrcaObservation(response.body);
+  return normalizeOrcaObservation(response.body, session);
 }

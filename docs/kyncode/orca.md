@@ -54,3 +54,13 @@ Para execução governada, antes de editar inicie o registro com `kyn harness st
 ## Native runtime (v0.8)
 
 Orca preserves the provider hook conventions. The optional [Native Runtime](runtime.md) generates local command hooks for Claude Code and Codex, validates their received preflight calls, verifies detached signatures and records observations. Keep agent permissions on Manual, preserve Orca status hooks, and verify the actual host and native session ID. Installation is not automatic.
+
+## Validação real (Orca 1.4.324) e limitações conhecidas
+
+Na validação P0 em worktrees reais do Orca `1.4.324` (`codex-cli 0.179.0` e `antigravity`), o `orca-probe` retornou `runtime: "responded"` e `worktree: "responded"`, os guardrails de escopo/preflight/handoff/qualidade bloquearam conclusões indevidas e foram identificadas as seguintes características e limitações:
+
+- **Formato `result.places[]` no `orca agent show --json`:** no Orca `1.4.324`, o estado do agente vem em `result.places[]` (com `places: []` antes do primeiro turno ou quando encerrado). `normalizeOrcaObservation` agora valida o vínculo com a sessão observada, agrega múltiplos panes de forma conservadora (`working` prevalece sobre `done`; `done` exige todos os panes correspondentes em `done`) e preserva compatibilidade com `result.agent` e objetos planos. O estado `done` do Orca continua sendo apenas observação — jamais aprova entrega.
+- **Telemetria de tokens e custo:** a CLI `orca-ide` não expõe consumo medido por tentativa para Codex/Antigravity. Contratos com `tokenLimit` numérico bloqueiam conclusão com `missing_usage_reports` até que exista medição real; não fabrique valores e use `tokenLimit: null` quando não houver telemetria confiável.
+- **Indexadores e ferramentas externas do host:** ferramentas globais (por exemplo, `graft`) podem gravar arquivos não rastreados como `.gitignore`, `.ignore` e pastas de cache dentro do worktree. A auditoria estrita (`kyn contract audit`) sinaliza esses arquivos como `outside_scope`.
+- **Hooks nativos:** no Linux testado, o Orca já mantém hooks de status em `~/.codex/hooks.json` (`PreToolUse`, `PostToolUse`, `SessionStart`, `Stop`, `UserPromptSubmit`, `PermissionRequest`, `SubagentStart`, `SubagentStop`, `Interrupt`). A mesclagem opt-in dos hooks KynCode Runtime ainda não foi validada ao vivo em Codex ou Claude Code (o CLI `claude` não estava instalado no host).
+- **Descoberta da CLI sem `npm link`:** agentes que seguem `AGENTS.md` recusam editar se `kyn` não estiver no `PATH`. Informe explicitamente o caminho absoluto de `dist/index.js` quando o binário não estiver linkado globalmente.
