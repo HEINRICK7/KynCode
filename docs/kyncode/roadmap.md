@@ -105,7 +105,18 @@ Ver [Learning](learning.md) e [Registry](registry.md).
 
 Ver [Agent Control](control.md).
 
-## Próxima fase: 8 — Validação integrada e maturidade
+## Fase 8 — Native Runtime (v0.8)
+- [x] Adaptadores PreToolUse de Claude Code e Codex, configuração gerada opt-in, ausência de instalação automática.
+- [x] Binding imutável de sessão nativa, worktree, tentativa e chave pública; proteção de configuração.
+- [x] Comandos literais revisados com assinaturas Ed25519 destacadas, snapshot atual e domínio de aprovação.
+- [x] Evidências pre/post correlacionadas, auditoria sanitizada, assinatura de entrega e modo estrito opcional.
+- [x] Dashboard/relatório com runtime, testes de integração com Git e fixtures JSON.
+- [ ] Validar instalação e cobertura nas versões reais do Orca/Claude/Codex; configurar isolamento e identidade independente de revisão.
+- [ ] Automação de consumo de provedores com proveniência, controle de cobrança e teste visual automatizado.
+
+Ver [Native Runtime](runtime.md).
+
+## Próxima fase: 9 — Validação em ambiente real e maturidade
 Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar a publicação do repositório remoto com histórico local e atribuição upstream. Só então promover automação de lifecycle e publicação externa.
 
 ## Arquitetura de evolução

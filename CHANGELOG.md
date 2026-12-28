@@ -7,6 +7,18 @@
 - Unified local/CI verification and complete preview packaging checks.
 - Original upstream MIT attribution and snapshot provenance documented.
 
+## [0.8.0] - 2026-12-28
+
+### Added
+- Native agent runtime bindings, opt-in Claude Code and Codex hook configuration, bounded normalized tool checks and sanitized lifecycle/operation receipts.
+- Detached Ed25519 approval challenges for allowed commands and current delivery, verified against an independently supplied public key.
+- Correlation of preflight decisions with post-tool observations, optional strict runtime delivery enforcement, provider hook protection and dashboard/report integration.
+- Native runtime CLI fixture testing real signature validation, wrong key rejection, stale approvals, worktree/session refusal and delivery controls.
+
+### Boundaries
+- Hooks are generated for explicit review and installation; no runtime host is installed or tested automatically. This is not a sandbox or proof of full tool coverage.
+- Private reviewer keys must remain outside agent access; local storage is not tamper-proof.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added

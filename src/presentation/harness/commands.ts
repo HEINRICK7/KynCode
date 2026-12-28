@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import { ContextService } from '../../application/context/service.js';
 import type { ContextAttachment } from '../../domain/context/retrieval.js';
 import { LocalContextReader } from '../../infrastructure/context/local-context-reader.js';
+import { connectRuntime } from '../../infrastructure/runtime/workspace.js';
 import { connectControl, contractRequired } from '../../infrastructure/control/workspace.js';
 import { readJsonInput } from '../shared/json-input.js';
 import { validatePolicy } from '../../domain/control/model.js';
@@ -168,6 +169,20 @@ export function registerHarnessCommands(program: Command) {
             contract,
             instructions:
               'Before each proposed action call kyn contract check with an exact JSON action. Do not proceed on deny or review; obtain human approval. Finish only with current contract audit and quality evidence. This is a cooperative protocol, not a sandbox.',
+          },
+        });
+      const binding = (await (await connectRuntime(project)).bindings()).find(
+        (b) => b.harnessId === state.runId && b.attempt === state.attempt
+      );
+      if (binding)
+        attachments.push({
+          kind: 'native-runtime',
+          id: binding.id,
+          content: {
+            provider: binding.provider,
+            attempt: binding.attempt,
+            instructions:
+              'Native hooks are configured explicitly by the operator. Do not alter, disable, simulate or bypass hooks and native permissions. A signed review request needs the independent reviewer; do not attempt to approve it yourself. Completion requires matched observations and signed current delivery.',
           },
         });
       if (checkpoint)

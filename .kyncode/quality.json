@@ -115,6 +115,16 @@
         "test:control:e2e"
       ],
       "timeoutMs": 120000
+    },
+    {
+      "id": "runtime-e2e",
+      "kind": "command",
+      "program": "npm",
+      "args": [
+        "run",
+        "test:runtime:e2e"
+      ],
+      "timeoutMs": 120000
     }
   ]
 }

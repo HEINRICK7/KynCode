@@ -1,6 +1,6 @@
 {
   "name": "kyncode",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "main": "dist/index.js",
   "type": "module",
   "bin": {
@@ -35,8 +35,9 @@
     "test:context:e2e": "node scripts/smoke-context.mjs",
     "test:harness:e2e": "node scripts/smoke-harness.mjs",
     "test:learning:e2e": "node scripts/smoke-learning.mjs",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e",
-    "test:control:e2e": "node scripts/smoke-control.mjs"
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e && npm run test:runtime:e2e",
+    "test:control:e2e": "node scripts/smoke-control.mjs",
+    "test:runtime:e2e": "node scripts/smoke-runtime.mjs"
   },
   "keywords": [
     "agent-harness",

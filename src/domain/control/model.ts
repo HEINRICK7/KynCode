@@ -141,7 +141,7 @@ export function decide(p: Policy, a: Action): Decision {
   if (a.kind === 'network') return 'deny';
   if (a.kind === 'read' || a.kind === 'write')
     return (a.kind === 'write' &&
-      /^(?:AGENTS\.md$|\.kyncode\/(?:quality\.json|governance\.md|control\.json)$|\.github\/workflows(?:\/|$))/i.test(
+      /(?:^|\/)(?:AGENTS\.md$|CLAUDE\.md$|\.kyncode(?:\/|$)|\.claude(?:\/|$)|\.codex(?:\/|$)|\.github\/workflows(?:\/|$))/i.test(
         a.target
       )) ||
       sensitivePath(a.target) ||

@@ -58,3 +58,6 @@ jobs:
 
       - name: Test Agent Contracts and Control (CLI)
         run: npm run test:control:e2e
+
+      - name: Test native runtime hooks and detached signatures (CLI fixture)
+        run: npm run test:runtime:e2e

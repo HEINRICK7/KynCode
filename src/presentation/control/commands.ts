@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { connectRuntime } from '../../infrastructure/runtime/workspace.js';
 import { connectControl } from '../../infrastructure/control/workspace.js';
 import { connectHarness } from '../../infrastructure/harness/workspace.js';
 import { readJsonInput } from '../shared/json-input.js';
@@ -110,10 +111,20 @@ export function registerControlCommands(program: Command) {
     .description('Local project intelligence and agent observability');
   project(
     control.command('report').description('Print local contract and harness report as JSON')
-  ).action(async ({ project }) => output(await (await connectControl(project)).report()));
+  ).action(async ({ project }) =>
+    output({
+      ...(await (await connectControl(project)).report()),
+      runtime: await (await connectRuntime(project)).report(),
+    })
+  );
   project(
     control.command('dashboard').description('Print an offline HTML snapshot to stdout')
   ).action(async ({ project }) => {
-    process.stdout.write(renderDashboard(await (await connectControl(project)).report()));
+    process.stdout.write(
+      renderDashboard(
+        await (await connectControl(project)).report(),
+        await (await connectRuntime(project)).report()
+      )
+    );
   });
 }

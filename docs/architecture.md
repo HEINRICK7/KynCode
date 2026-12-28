@@ -54,3 +54,7 @@ Quality execution binds a reviewed spec, configuration, worktree and Git snapsho
 Orca is external to KynCode. Its local CLI can be inspected explicitly; observations do not establish successful delivery or authorize access. See the [Harness contract](kyncode/harness.md), [Quality contract](kyncode/quality.md) and [Security policy](../SECURITY.md).
 
 Agent Control (v0.7) adds the contract domain model, application orchestration, Git inspection, immutable evidence adapter and CLI/dashboard. A completion callback at the Harness application boundary invokes the control audit, preserving existing quality receipts. No Git, filesystem, or UI dependency leaks into the policy model. See [Agent Control](kyncode/control.md).
+
+## Native Runtime (v0.8)
+
+The runtime domain normalizes a bounded set of provider hook events into policy actions. The application verifies the active contract, attempt and native session; checks actions; correlates pre/post receipts; verifies detached signatures through a port; and requires signed current delivery for runtime-enabled harnesses. The infrastructure adapter resolves Git-root paths, stores local immutable records and performs Ed25519 verification; the CLI generates explicit opt-in hook configuration. The private key never enters KynCode. This architecture does not isolate the agent OS process or prove complete provider coverage. See [Native Runtime](kyncode/runtime.md).

@@ -7,7 +7,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 [English](README.md) · [Primeiros passos](docs/quickstart.md) · [Documentação](docs/README.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Prévia de desenvolvimento — v0.7.0.** A CLI e os fluxos entre worktrees estão implementados e testados automaticamente. A validação ponta a ponta com uma sessão real do Orca e modelos de código ainda está pendente. O pacote não foi publicado no npm.
+> **Prévia de desenvolvimento — v0.8.0.** A CLI e os fluxos entre worktrees estão implementados e testados automaticamente. A validação ponta a ponta com uma sessão real do Orca e modelos de código ainda está pendente. O pacote não foi publicado no npm.
 
 ## O que o KynCode resolve?
 
@@ -20,6 +20,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 | Qualidade | Plano revisável, resultados reais e recibos de entrega vinculados ao snapshot |
 | Harness | Tentativas limitadas, interrupções, retomadas e observação opcional do Orca |
 | Contratos de agentes | Política, escopo, permissões, auditoria, orçamento e revisão de entrega |
+| Runtime nativo | Hooks de Claude/Codex, revisão Ed25519 de comandos e entrega, recibos sanitizados |
 | Aprendizado | Métricas históricas locais, propostas revisáveis e registro de skills/MCPs |
 
 ## Como funciona
@@ -77,7 +78,9 @@ Revise a política e os arquivos gerados antes do commit no branch base. Os novo
 | Entregar | `kyn spec finish`, `kyn contract audit`, `kyn contract finish` | Conclusão verificável |
 | Melhorar | `kyn insights report`, `kyn learning proposals`, `kyn registry list` | Insights e propostas revisáveis |
 
-**Novo em 0.7:** [contratos e guardrails](docs/kyncode/control.md) vinculam a execução a um escopo revisado, bloqueiam entregas em desacordo e geram um painel local com `kyn control dashboard`. O próprio KynCode adota modo estrito para novas execuções.
+**Contratos (0.7):** [contratos e guardrails](docs/kyncode/control.md) vinculam a execução a um escopo revisado, bloqueiam entregas em desacordo e geram um painel local com `kyn control dashboard`. O próprio KynCode adota modo estrito para novas execuções.
+
+**Novo em 0.8:** [Runtime nativo](docs/kyncode/runtime.md) para hooks documentados de Claude Code e Codex usados no Orca, aprovações Ed25519 destacadas e observações correlacionadas. O vínculo e a instalação são explícitos; os hooks ainda precisam ser validados no host real.
 
 Consulte `--help` em qualquer comando e o [índice de documentação](docs/README.md) para contratos e exemplos completos.
 
@@ -85,6 +88,7 @@ Consulte `--help` em qualquer comando e o [índice de documentação](docs/READM
 
 - A memória e os recibos são locais ao clone Git e compartilhados entre seus worktrees. Não há sincronização automática entre máquinas.
 - Os gates executam programas locais revisados e não oferecem isolamento. O digest confirma o plano, não a identidade do aprovador.
+- Runtime cobre apenas eventos que chegam aos hooks habilitados; não é sandbox, e o material privado do revisor deve permanecer separado.
 - Contratos verificam ações propostas e bloqueiam a finalização no KynCode; não interceptam ferramentas automaticamente, e as revisões são locais.
 - A conclusão requer evidência atual, mas não comprova que o agente obedeceu todas as instruções.
 - O Orca é inspecionado em modo somente leitura; KynCode não inicia, encerra ou monitora continuamente agentes.

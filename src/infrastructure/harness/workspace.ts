@@ -52,6 +52,8 @@ export async function connectHarness(project: string) {
       if ((await contractRequired(project)) && !(await control.forHarness(id)))
         throw new Error('Project requires a bound agent contract.');
       await control.requireFinish(id, runId);
+      const { connectRuntime, runtimeRequired } = await import('../runtime/workspace.js');
+      await (await connectRuntime(project)).requireFinish(id, await runtimeRequired(project));
     }
   );
   return { workspace, harness };

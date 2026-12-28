@@ -137,3 +137,7 @@ O HTML é um snapshot offline sem scripts externos. Exporte fora do worktree par
 - Conflitos são sobreposições potenciais, não merge conflicts comprovados. Não há transação global entre o audit, alterações concorrentes de outros processos e a publicação da conclusão. Pausa, falha e expiração mantêm reserva até encerramento.
 - Sem importação automática de consumo, controle de cobrança ou teste visual automatizado. Checklist é manual; orçamento depende de medições honestas.
 - Integração real de hooks e execução com a versão instalada do Orca permanece para validação. Os E2E usam Git/CLI reais e fixture no teste de Orca, não um agente real.
+
+## Evolução 0.8
+
+O [Native Runtime](runtime.md) adiciona hooks opcionais, vínculo de sessão nativa, revisão destacada Ed25519 para comandos e entrega, correlação pre/post e modo estrito de Runtime. Contratos antigos continuam cooperativos; as limitações de isolamento do host permanecem.

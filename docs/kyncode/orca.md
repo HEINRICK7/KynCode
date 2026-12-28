@@ -50,3 +50,7 @@ Não ativar permissões irrestritas, não criar bots automaticamente e não copi
 ## Contratos de agentes (v0.7)
 
 Para execução governada, antes de editar inicie o registro com `kyn harness start --contract-policy /caminho/policy.json --spec SPEC_ID --agent orca --session orca_session_id:SESSAO`. Use o contexto do harness para entregar as regras ao agente. Siga [Agent Control](control.md) para preflight, revisão, auditoria, orçamento e conclusão. O Orca continua executando os agentes; não há hook interceptador instalado.
+
+## Native runtime (v0.8)
+
+Orca preserves the provider hook conventions. The optional [Native Runtime](runtime.md) generates local command hooks for Claude Code and Codex, validates their received preflight calls, verifies detached signatures and records observations. Keep agent permissions on Manual, preserve Orca status hooks, and verify the actual host and native session ID. Installation is not automatic.
