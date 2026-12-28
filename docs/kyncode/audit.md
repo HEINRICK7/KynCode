@@ -30,3 +30,10 @@ Base verificada: DI3G0Amador/sophiaCode, main, 2c07fa4a3fb9840f59522611aec35eeee
 - Após a primeira fatia: build, typecheck, lint, format check e 34 testes em 11 arquivos passaram.
 - Smoke test com CLI compilada e workspace temporário: doctor falha em projeto sem setup; setup cria 3 arquivos; repetir setup não altera nada; context JSON contém a política; doctor passa; orçamento insuficiente termina com código 1; instruções antigas são mantidas.
 - Testes reais de Jira, LLM, Orca e segurança adversarial não foram realizados. A análise é inicial, não uma auditoria de segurança completa.
+
+## Validação v0.2.0 — memória e handoff
+
+- Build, typecheck, lint e format check aprovados.
+- Vitest: 46 testes em 12 arquivos (12 novos testes de memória desde a v0.1.0).
+- Smoke CLI: dois Git worktrees reais, processos separados, criação e leitura de checkpoints, próxima ação preservada, continuidade por parentId, divergência exige UUID explícito, falha de orçamento, rejeição de padrão evidente de credencial e Git status limpo.
+- Não foi executado um agente LLM real dentro do Orca. A verificação automatizada demonstra a persistência e transferência do resumo, não uma garantia de comportamento do modelo.

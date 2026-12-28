@@ -1,3 +1,20 @@
+# KynCode — Changelog
+
+## [0.2.0] - 2026-12-28
+
+- Adiciona Memory Engine local e handoff explícito por workflow.
+- Checkpoints imutáveis, escopo por clone/worktree, histórico e tratamento de divergências.
+- Resume packet com orçamento, governança e evidências relatadas.
+- E2E da CLI compilada entre dois Git worktrees.
+
+## [0.1.0] - 2026-12-28
+
+- Fundação KynCode: setup, context e doctor sem LLM; bridges não destrutivos.
+
+---
+
+Histórico upstream SophiaCode preservado abaixo (licença MIT).
+
 # Changelog
 
 All notable changes to this project will be documented in this file.

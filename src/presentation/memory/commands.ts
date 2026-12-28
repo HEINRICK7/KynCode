@@ -1,0 +1,111 @@
+import type { Command } from 'commander';
+import { createReadStream } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { MemoryService } from '../../application/memory/service.js';
+import { maxRecordBytes } from '../../domain/memory/checkpoint.js';
+import { openMemoryWorkspace } from '../../infrastructure/memory/workspace.js';
+import { NodeProjectFiles } from '../../infrastructure/governance/node-project-files.js';
+
+async function readInput(input: string): Promise<unknown> {
+  const stream = input === '-' ? process.stdin : createReadStream(input);
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  for await (const chunk of stream) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    bytes += buffer.length;
+    if (bytes > maxRecordBytes) throw new Error('Checkpoint input exceeds size limit.');
+    chunks.push(buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    throw new Error('Checkpoint input must contain valid JSON.');
+  }
+}
+
+async function connect(project: string) {
+  const workspace = await openMemoryWorkspace(project);
+  const memory = new MemoryService(workspace.repository, workspace.scope, randomUUID, () =>
+    new Date().toISOString()
+  );
+  return { workspace, memory };
+}
+
+function output(value: unknown) {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+export function registerMemoryCommands(program: Command): void {
+  for (const command of ['checkpoint', 'handoff'] as const) {
+    program
+      .command(command)
+      .description(
+        command === 'handoff'
+          ? 'Record an explicit ready/blocked handoff for another agent'
+          : 'Save an immutable workflow checkpoint'
+      )
+      .requiredOption('--input <file>', 'Structured checkpoint JSON file, or - for stdin')
+      .option('--project <path>', 'Project/worktree root directory', process.cwd())
+      .action(async ({ input, project }) => {
+        const { memory } = await connect(project);
+        const checkpoint = await memory.save(await readInput(input), command === 'handoff');
+        output({
+          id: checkpoint.id,
+          workflow: checkpoint.workflow,
+          status: checkpoint.status,
+          parentId: checkpoint.parentId ?? null,
+        });
+      });
+  }
+
+  const memory = program.command('memory').description('Inspect local checkpoint history');
+  memory
+    .command('list')
+    .description('List checkpoint metadata and identify workflow heads')
+    .option('--workflow <name>', 'Filter by workflow')
+    .option('--project <path>', 'Project/worktree root directory', process.cwd())
+    .action(async ({ workflow, project }) => {
+      const { memory } = await connect(project);
+      const records = await memory.list(workflow);
+      const parents = new Set(records.map((record) => record.parentId));
+      output(
+        records.map((record) => ({
+          id: record.id,
+          parentId: record.parentId ?? null,
+          workflow: record.workflow,
+          agent: record.agent,
+          session: record.session,
+          status: record.status,
+          createdAt: record.createdAt,
+          head: !parents.has(record.id),
+        }))
+      );
+    });
+  memory
+    .command('show <id>')
+    .description('Read a specific checkpoint without changing project state')
+    .option('--project <path>', 'Project/worktree root directory', process.cwd())
+    .action(async (id, { project }) => {
+      const { memory } = await connect(project);
+      output(await memory.show(id));
+    });
+
+  program
+    .command('resume <workflow>')
+    .description(
+      'Produce a JSON resume packet with governance, context and an explicitly scoped checkpoint'
+    )
+    .option('--checkpoint <id>', 'Select a specific checkpoint (required for divergent heads)')
+    .option('--max-chars <count>', 'Maximum combined checkpoint and document characters', '24000')
+    .option('--project <path>', 'Project/worktree root directory', process.cwd())
+    .action(async (workflow, { checkpoint, maxChars, project }) => {
+      const { workspace, memory } = await connect(project);
+      const packet = await memory.resume(
+        workflow,
+        new NodeProjectFiles(workspace.root),
+        Number(maxChars),
+        checkpoint
+      );
+      output(packet);
+    });
+}

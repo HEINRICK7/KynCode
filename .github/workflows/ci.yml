@@ -37,3 +37,6 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Test cross-worktree memory (CLI)
+        run: npm run test:memory:e2e

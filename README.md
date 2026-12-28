@@ -2,7 +2,7 @@
 
 Infraestrutura local-first de governança, contexto e continuidade para agentes de desenvolvimento. O Orca continua responsável por execução, terminais, worktrees e orquestração; KynCode oferece instruções e contexto consistentes para os agentes.
 
-**Status:** primeira versão de desenvolvimento (0.1.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização.
+**Status:** versão de desenvolvimento (0.2.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização. A memória local é persistente e compartilhada entre worktrees do mesmo clone Git; não sincroniza clones remotos.
 
 ## Instalação local
 
@@ -40,6 +40,17 @@ Revise o diff antes de versionar os três arquivos criados. Faça isso no branch
 
 Veja [guia Orca](docs/kyncode/orca.md), [auditoria inicial](docs/kyncode/audit.md) e [roadmap](docs/kyncode/roadmap.md).
 
+## Memória e transferência entre agentes
+
+```bash
+kyn checkpoint --input resumo.json
+kyn handoff --input entrega.json
+kyn memory list --workflow pix-monitor
+kyn resume pix-monitor
+```
+
+Use um resumo estruturado conforme o [contrato de memória](docs/kyncode/memory.md), com objetivo, decisões, progresso, arquivos, checks relatados, bloqueios e próxima ação. Em um workflow existente, informe o UUID do checkpoint pai. A recuperação não executa comandos nem integra alterações Git. Se houver cabeças divergentes, escolha explicitamente com `--checkpoint <uuid>`. Rode `kyn setup` após atualizar da v0.1.0 para renovar somente os blocos gerenciados nos arquivos de instruções.
+
 ## Compatibilidade e créditos
 
 Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.com/DI3G0Amador/sophiaCode), commit [2c07fa4](https://github.com/DI3G0Amador/sophiaCode/tree/2c07fa4a3fb9840f59522611aec35eeee1f09adf), sob licença MIT. Mantemos a licença e os comandos originais: `init`, `mvp`, `task`, `dev`, `skill`, `bridge`, `validate`, `jira`, `jira-mcp`, `chat`. O armazenamento `sophiAgents/` e configurações legadas não foram migrados. Esses fluxos podem exigir modelo, chaves e confirmação; consulte a [documentação original](https://github.com/DI3G0Amador/sophiaCode/blob/2c07fa4a3fb9840f59522611aec35eeee1f09adf/README.pt.md).
@@ -50,6 +61,7 @@ Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.com/DI3
 npm run build
 npm run typecheck
 npm run test:run
+npm run test:memory:e2e
 npm run lint
 npm run format:check
 ```

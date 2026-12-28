@@ -1,4 +1,4 @@
-# Integração com Orca: v0.1
+# Integração com Orca: v0.2
 
 KynCode não substitui o Orca nem precisa de um fork dele. O Orca executa agentes em worktrees e mantém as convenções de memória/hooks de Claude Code e Codex. KynCode cria um bloco de instruções que essas ferramentas podem ler ao serem iniciadas.
 
@@ -17,11 +17,15 @@ Referências oficiais:
 5. Dê-lhe uma tarefa real com critérios de aceitação. Peça para consultar `kyn context` e validar os resultados. Para consumo programático, use `kyn context --json`.
 6. Execute `kyn doctor` para diagnosticar a instalação. O resultado verifica arquivos, não se o modelo efetivamente cumpriu as regras.
 
+## Handoff no mesmo clone Git
+
+Com a v0.2.0, dois worktrees do mesmo clone compartilham checkpoints no Git common dir. Use `kyn handoff --input resumo.json` no agente A, e `kyn resume <workflow>` no agente B. Consulte [contrato de memória](memory.md) para o JSON obrigatório e a seleção de cabeças divergentes. O resumo não transfere alterações de código; verifique o branch, HEAD e mudanças não commitadas antes de retomar.
+
 ## O que falta
 
 - Validar pessoalmente uma sessão de cada agente no Orca real, incluindo worktrees já existentes.
 - Propor um hook de setup de worktree somente depois de verificar a versão e as convenções reais do Orca instalado.
-- Compartilhar memória entre branches de modo explicitamente seguro; nesta versão a política é versionável, não sincronizada automaticamente.
+- Validar a retomada dentro do Orca real; a E2E usa Git worktrees e CLI local sem um modelo ou Orca instalado. Não existe sincronização automática entre clones distintos/máquinas.
 - Exportar integração como skill e adapter opcional usando o CLI do Orca, sem assumir disponibilidade do comando no Linux (na documentação atual, orca-ide).
 - Orquestrar quality gates existentes do Orca sem modificar permissões do agente.
 

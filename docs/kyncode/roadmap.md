@@ -3,7 +3,7 @@
 ## Propósito
 Criar um núcleo local-first e independente de fornecedor para que agentes iniciados pelo Orca compartilhem políticas, conhecimento contextual, especificações verificáveis, memória persistente e validações de entrega. O Orca gerencia execução; KynCode não replica worktrees, terminais, bots ou orquestradores.
 
-## Agora: fase 1
+## Fase 1 — Fundação
 - [x] Base SophiaCode identificada e árvore verificada.
 - [x] CLI kyn 0.1.0; manter compatibilidade com o binário e armazenamento legados.
 - [x] Bíblia Técnica em política local versionável, sem LLM.
@@ -13,11 +13,21 @@ Criar um núcleo local-first e independente de fornecedor para que agentes inici
 - [ ] Fork remoto com histórico preservado.
 - [ ] Teste no Orca do Henrique, em dois agentes e dois worktrees.
 
-## Fase 2 — Memória e handoff
+## Agora: fase 2 — Memória e handoff
 
 Persistir checkpoint versionado por workflow (objetivo, decisões, arquivos alterados, testes, bloqueios, próxima ação), com identidade de projeto e worktree. Começar com arquivo por sessão e leitura determinística. Não compartilhar estado mutável por symlink global. Aprendizados só viram políticas após revisão humana. Não incluir credenciais, conteúdo bruto de sessões ou informação de outros projetos por padrão.
 
 Critério: agente B recebe checkpoint de A e retoma uma tarefa sem repetir a decisão; revisões concorrentes não se sobrescrevem.
+
+- [x] Checkpoints versionados, imutáveis via CLI, UUID e relacionamento pai.
+- [x] Identidade local e isolamento de projetos/worktrees; memória comum no mesmo clone Git.
+- [x] Validação estrutural, rejeição básica de credenciais e publicação atômica.
+- [x] Comandos checkpoint, handoff, memory list/show e resume com contexto e orçamento.
+- [x] Cabeças divergentes exigem escolha; E2E em processos independentes e worktrees reais.
+- [ ] Validar retomada com agentes reais e Orca instalado.
+- [ ] Política de retenção, exportação e migração futura; não sincronizar entre clones sem autorização.
+
+Ver [contrato de memória](memory.md).
 
 ## Fase 3 — Quality e Spec engines
 Reaproveitar os modelos de MVP/task existentes. Especificar critérios mensuráveis, estados e transições; implementar gates configurados explicitamente com exit code, timeout e evidências. Fechamento requer todos os gates obrigatórios e tarefas verificadas; nunca marcar tudo done apenas pela solicitação do agente. Não executar comandos extraídos de documentos de contexto.
