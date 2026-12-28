@@ -50,6 +50,12 @@ export class ControlService {
     validateId(id);
     return (await this.list()).find((c) => c.harnessId === id);
   }
+  async auditHistory() {
+    return {
+      contracts: await this.list(),
+      evidence: (await this.evidence.list()).map(validateEvidence),
+    };
+  }
   private async load(id: string) {
     validateId(id);
     const contract = (await this.list()).find((c) => c.id === id);

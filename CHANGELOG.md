@@ -1,5 +1,16 @@
 # KynCode — Changelog
 
+## [0.11.0] - 2026-12-28
+
+### Added
+- Cumulative **Intelligence Engine** (`src/{domain,application,infrastructure,presentation}/intelligence/`) correlating Quality Engine, Harness, Agent Control (`ControlService.auditHistory()`), and Knowledge Engine evidence without LLMs, external databases, automatic policy edits, or auto-approval.
+- Deterministic recurring pattern detection (`kyn learning correlate`) across gate failures, harness interruptions, snapshot invalidations, Agent Control blockers, and linked knowledge staleness, keeping raw logs and private notes opaque.
+- Recurrence, knowledge coverage, and obsolescence metrics (`kyn learning metrics`).
+- Provenance-linked, deduplicated pattern promotion (`kyn learning promote <patternId>`) creating unreviewed `propostas/` notes and immutable `intelligence/v1/promotions/` records.
+- Non-mutating knowledge validity auditor (`kyn knowledge audit`) checking stale/revoked approvals, manual `status: accepted` without receipts, pending proposals, and invalid/drifted provenance references against live repo files and execution receipts.
+- Preventive agent recommendations (`kyn learning advise --task ...`) reusing Context Engine BM25 retrieval strictly over current Ed25519-approved `project` notes within the full formatted JSON budget (`budgetScope: "full-json-response"`), paired with warnings for matching stale notes and active recurring patterns.
+- Unit/integration tests (`tests/kyn-intelligence.test.ts`), multi-delivery/multi-worktree E2E smoke test (`scripts/smoke-intelligence.mjs`), CI step, and documentation (`docs/kyncode/intelligence.md`).
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

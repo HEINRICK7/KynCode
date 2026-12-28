@@ -64,3 +64,6 @@ jobs:
 
       - name: Test Knowledge Engine (CLI)
         run: npm run test:knowledge:e2e
+
+      - name: Test Intelligence Engine (CLI)
+        run: npm run test:intelligence:e2e

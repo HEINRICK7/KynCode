@@ -124,9 +124,9 @@ Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca,
 - [x] Indexação somente de metadados (`kyn knowledge index`) com validação canônica, bloqueio de symlinks/hidden/`.obsidian`/binários/YAML perigoso/credenciais e isolamento entre projetos.
 - [x] Busca lexical determinística (`kyn knowledge search`) reaproveitando o motor BM25 do Context Engine, sem rede, LLM ou app Obsidian obrigatório.
 - [x] Propostas revisáveis (`kyn knowledge propose`), recuperação segura de órfãs (`kyn knowledge recover-proposals`), registro de revisores humanos com chave pública Ed25519 (`kyn knowledge reviewer add|list`), recibos imutáveis assinados e encadeados por `vaultId` e sequência atômica (`kyn knowledge review-challenge|review`), exportação sanitizada (`kyn knowledge export`) e integração seletiva opt-in ao Context Engine (`kyn prepare --include-knowledge`).
-- [ ] Aprendizado revisável entre entregas, detecção de erros recorrentes e recomendações baseadas em evidências (`v0.11.0`).
+- [x] Aprendizado revisável entre entregas, correlação de evidências, promoção deduplicada (`kyn learning promote`), auditoria de validade (`kyn knowledge audit`), recomendações preventivas (`kyn learning advise`) e métricas de recorrência/cobertura/obsolescência (`v0.11.0`).
 
-Ver [Knowledge Engine](knowledge.md).
+Ver [Knowledge Engine](knowledge.md) e [Intelligence Engine](intelligence.md).
 
 ## Arquitetura de evolução
 Novos módulos ficam sob src/domain, src/application, src/infrastructure e src/presentation conforme necessidade real. A composição ocorre na CLI. Preservar código legado até teste de regressão e migração explícita. Nada de monorepo ou banco de dados antes de necessidade concreta.
