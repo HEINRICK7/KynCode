@@ -14,15 +14,20 @@ import {
   validateKnowledgeConfig,
   validateKnowledgeNamespaceOwner,
   validateKnowledgeRelativePath,
+  validateKnowledgeReviewReceipt,
+  validateProposalRecord,
   type KnowledgeConfig,
   type KnowledgeIssue,
   type KnowledgeNamespaceOwner,
   type KnowledgeNoteInput,
+  type KnowledgeProposalRecord,
+  type KnowledgeReviewReceipt,
   type KnowledgeScanLimitReached,
   type KnowledgeScanLimits,
 } from '../../domain/knowledge/model.js';
 import { identifier } from '../../domain/shared/record-validation.js';
 import { openMemoryWorkspace } from '../memory/workspace.js';
+import { FileRecordRepository } from '../storage/file-record-repository.js';
 import { readSafeFile } from '../workspace/git-files.js';
 
 function isMissing(error: unknown): boolean {
@@ -432,6 +437,59 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
       maxReportedIssues: this.limits.maxReportedIssues,
     };
   }
+
+  async writeProposalNote(
+    config: KnowledgeConfig,
+    relativePath: string,
+    markdown: string
+  ): Promise<{ sha256: string; bytes: number }> {
+    const safePath = validateKnowledgeRelativePath(relativePath);
+    if (!safePath.startsWith('propostas/') || safePath.split('/').length !== 2) {
+      throw new Error('Proposal notes must be direct children of propostas/.');
+    }
+    const vaultStat = await lstat(config.vaultRoot);
+    if (vaultStat.isSymbolicLink() || !vaultStat.isDirectory())
+      throw new Error('Knowledge vault root is unavailable or became a symlink.');
+    const vaultRoot = await realpath(config.vaultRoot);
+    if (vaultRoot !== config.vaultRoot)
+      throw new Error('Knowledge vault root changed target; re-initialize explicitly.');
+    await assertNoSymlinkPath(vaultRoot, config.corpusRoot);
+    const corpusRoot = await realpath(config.corpusRoot);
+    if (!insideBase(vaultRoot, corpusRoot) || corpusRoot !== config.corpusRoot)
+      throw new Error('Knowledge corpus root escapes or no longer matches the configured vault.');
+    await verifyNamespaceOwner(corpusRoot, config.projectId, config.namespace);
+
+    const proposalsDir = await ensureChildDir(corpusRoot, 'propostas');
+    const fileName = safePath.slice('propostas/'.length);
+    const target = join(proposalsDir.path, fileName);
+    const temp = join(proposalsDir.path, '.pending-proposal-' + randomUUID());
+    const bytes = Buffer.from(markdown, 'utf8');
+    if (bytes.length > KNOWLEDGE_LIMITS.maxNoteBytes)
+      throw new Error('Knowledge proposal exceeds max note byte limit.');
+    try {
+      const handle = await open(temp, 'wx', 0o600);
+      try {
+        await handle.writeFile(bytes);
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      try {
+        await link(temp, target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+          throw new Error('Duplicate knowledge proposal file already exists.');
+        }
+        throw error;
+      }
+    } finally {
+      await rm(temp, { force: true });
+    }
+    return {
+      sha256: createHash('sha256').update(bytes).digest('hex'),
+      bytes: bytes.length,
+    };
+  }
 }
 
 export async function connectKnowledge(
@@ -443,12 +501,30 @@ export async function connectKnowledge(
   return {
     workspace,
     projectId: workspace.scope.projectId,
+    worktreeId: workspace.scope.worktreeId,
     configStore: new FileKnowledgeConfigStore(
       workspace.storage.base,
       [...workspace.storage.prefix, 'knowledge', 'v1'],
       workspace.storage.createBase
     ),
+    proposalStore: new FileRecordRepository<KnowledgeProposalRecord>(
+      workspace.storage.base,
+      [...workspace.storage.prefix, 'knowledge', 'v1', 'proposals'],
+      validateProposalRecord,
+      'knowledge proposal',
+      64_000,
+      workspace.storage.createBase
+    ),
+    reviewStore: new FileRecordRepository<KnowledgeReviewReceipt>(
+      workspace.storage.base,
+      [...workspace.storage.prefix, 'knowledge', 'v1', 'reviews'],
+      validateKnowledgeReviewReceipt,
+      'knowledge review',
+      16_384,
+      workspace.storage.createBase
+    ),
     vaultGateway: new LocalKnowledgeVaultGateway(scanLimits),
+    newId: randomUUID,
     now: () => new Date().toISOString(),
   };
 }

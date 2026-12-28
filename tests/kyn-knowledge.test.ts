@@ -540,3 +540,265 @@ describe('Knowledge Engine service and filesystem adapter', () => {
     expect(bounded.coverage.responseChars).toBe(serialized.length);
   });
 });
+
+describe('Knowledge Engine governance v0.10.0 (propose, review, export, context)', () => {
+  it('supports proposals, human review with anti-self-approval, external edit invalidation, revocation, export and selective context', async () => {
+    const base = tempDir('kyn-knowledge-gov-');
+    const vault = join(base, 'vault');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault);
+    mkdirSync(project);
+    mkdirSync(stateHome);
+
+    const ctx = await connectKnowledge(project, stateHome);
+    const svc = new KnowledgeService(
+      ctx.configStore,
+      ctx.vaultGateway,
+      ctx.projectId,
+      ctx.now,
+      ctx.proposalStore,
+      ctx.reviewStore,
+      ctx.newId,
+      ctx.worktreeId
+    );
+    const init = await svc.init({ vaultPath: vault, namespace: 'gov-proj' });
+
+    // Missing provenance rejected.
+    await expect(
+      svc.propose({
+        id: 'adr-no-prov',
+        type: 'decision',
+        title: 'Sem proveniência',
+        visibility: 'project',
+        author: 'agent:codex',
+        authorRole: 'agent',
+        summary: 'Tentativa sem evidência',
+        body: 'Corpo.',
+        provenance: [],
+      })
+    ).rejects.toThrow(/provenance/i);
+
+    // Credential rejected without leaking secret.
+    const leaked = 'sk-example-proposal-secret-99999';
+    await expect(
+      svc.propose({
+        id: 'adr-secret',
+        type: 'decision',
+        title: 'Com segredo',
+        visibility: 'project',
+        author: 'agent:codex',
+        authorRole: 'agent',
+        summary: 'Resumo',
+        body: 'Token ' + leaked,
+        provenance: [{ kind: 'git', ref: 'HEAD', path: 'docs/architecture.md' }],
+      })
+    ).rejects.toThrow(/credential/i);
+
+    // Valid proposal creates propostas/<id>.md with status: proposed and unreviewed status.
+    const proposal = await svc.propose({
+      id: 'adr-fila-idempotente',
+      type: 'decision',
+      title: 'Fila idempotente',
+      visibility: 'project',
+      author: 'human:alice',
+      authorRole: 'human',
+      summary: 'Deduplicar mensagens na fila antes de processar pagamentos.',
+      body: '# Fila idempotente\n\nUsar chave única para deduplicação de eventos Pix.\n',
+      tags: ['fila', 'pix'],
+      provenance: [{ kind: 'git', ref: 'abc1234', path: 'docs/architecture.md' }],
+    });
+    expect(proposal.path).toBe('propostas/adr-fila-idempotente.md');
+    expect(proposal.reviewStatus).toBe('unreviewed');
+    const noteFile = join(init.corpusRoot, proposal.path);
+    const noteText = readFileSync(noteFile, 'utf8');
+    expect(noteText).toContain('status: proposed');
+    expect(noteText).not.toContain('status: accepted');
+
+    // Duplicate proposal fails.
+    await expect(
+      svc.propose({
+        id: 'adr-fila-idempotente',
+        type: 'decision',
+        title: 'Fila idempotente duplicada',
+        visibility: 'project',
+        author: 'human:alice',
+        authorRole: 'human',
+        summary: 'Duplicada',
+        body: 'Duplicada.',
+        provenance: [{ kind: 'git', ref: 'abc1234' }],
+      })
+    ).rejects.toThrow(/already exists|duplicate/i);
+
+    // Agent self-approval and author self-approval MUST fail.
+    for (const badReviewer of [
+      'agent:codex',
+      'codex',
+      'claude',
+      'antigravity',
+      'gemini',
+      'copilot',
+      'assistant',
+      'human:alice',
+    ]) {
+      await expect(
+        svc.review({
+          path: proposal.path,
+          decision: 'approve',
+          digest: proposal.contentDigest,
+          reviewer: badReviewer,
+          note: 'Tentativa indevida',
+        })
+      ).rejects.toThrow(/self-approval|agent/i);
+    }
+
+    // Stale digest rejected.
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: sha('0'),
+        reviewer: 'human:bob',
+        note: 'Digest errado',
+      })
+    ).rejects.toThrow(/digest/i);
+
+    // Export refuses unreviewed note.
+    await expect(svc.export({ paths: [proposal.path] })).rejects.toThrow(/approved/i);
+
+    // Independent human review approves exact digest.
+    const approved = await svc.review({
+      path: proposal.path,
+      decision: 'approve',
+      digest: proposal.contentDigest,
+      reviewer: 'human:bob',
+      note: 'Revisado contra evidência Git',
+    });
+    expect(approved.reviewStatus).toBe('approved');
+
+    // Index and default search reflect approved status while keeping authority: none.
+    const idxApproved = await svc.index();
+    const indexedProposal = idxApproved.notes.find((n) => n.path === proposal.path);
+    expect(indexedProposal?.reviewStatus).toBe('approved');
+    expect(indexedProposal?.reviewReceiptId).toBe(approved.receipt.id);
+    expect(idxApproved.authority).toBe('none');
+    const searchApproved = await svc.search({ query: 'deduplicação Pix' });
+    const searchedProposal = searchApproved.results.find((r) => r.path === proposal.path);
+    expect(searchedProposal?.reviewStatus).toBe('approved');
+    expect(searchedProposal?.reviewReceiptId).toBe(approved.receipt.id);
+    expect(searchApproved.authority).toBe('none');
+
+    // Context selection includes ONLY approved project notes.
+    const privProposal = await svc.propose({
+      id: 'nota-privada-pix',
+      type: 'lesson',
+      title: 'Privada Pix',
+      visibility: 'private',
+      author: 'human:alice',
+      authorRole: 'human',
+      summary: 'Lição privada sobre Pix',
+      body: '# Privada Pix\nDeduplicação interna secreta.\n',
+      provenance: [{ kind: 'handoff', ref: 'cp-1' }],
+    });
+    await svc.review({
+      path: privProposal.path,
+      decision: 'approve',
+      digest: privProposal.contentDigest,
+      reviewer: 'human:bob',
+      note: 'Aprovada mas continua privada',
+    });
+    // Export strictly refuses private notes even when approved and deduplicates repeated paths.
+    await expect(svc.export({ paths: [privProposal.path] })).rejects.toThrow(/private/i);
+    const exported = await svc.export({ paths: [proposal.path, proposal.path] });
+    expect(exported.notes.map((n) => n.path)).toEqual([proposal.path]);
+    expect(exported.budgetScope).toBe('full-json-response');
+    expect(JSON.stringify(exported, null, 2).length).toBeLessThanOrEqual(exported.maxChars);
+
+    const ctxSelect = await svc.selectForContext({ task: 'deduplicação Pix fila' });
+    expect(ctxSelect.passages.map((p) => p.path)).toEqual([proposal.path]);
+    expect(ctxSelect.omitted.private).toBe(1);
+
+    // External Obsidian edit immediately invalidates prior approval -> stale.
+    writeFileSync(noteFile, noteText + '\nEdição externa sem nova revisão.\n');
+    const idxStale = await svc.index();
+    expect(idxStale.notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe('stale');
+    const searchStale = await svc.search({ query: 'deduplicação Pix' });
+    expect(searchStale.results.some((r) => r.path === proposal.path)).toBe(false);
+    await expect(svc.export({ paths: [proposal.path] })).rejects.toThrow(/stale|approved/i);
+    const ctxStale = await svc.selectForContext({ task: 'deduplicação Pix fila' });
+    expect(ctxStale.passages).toHaveLength(0);
+    expect(ctxStale.omitted.stale).toBe(1);
+
+    // Revocation transitions latest status to revoked and removes from default search.
+    const newSha = idxStale.notes.find((n) => n.path === proposal.path)!.sha256;
+    const revoked = await svc.review({
+      path: proposal.path,
+      decision: 'revoke',
+      digest: newSha,
+      reviewer: 'human:bob',
+      note: 'Revogada após alteração externa',
+    });
+    expect(revoked.reviewStatus).toBe('revoked');
+    expect(revoked.receipt.sequence).toBe(2);
+    const idxRevoked = await svc.index();
+    expect(idxRevoked.notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe('revoked');
+    const searchRevoked = await svc.search({ query: 'deduplicação Pix' });
+    expect(searchRevoked.results.some((r) => r.path === proposal.path)).toBe(false);
+  });
+
+  it('orders same-millisecond approve and revoke receipts deterministically by sequence', async () => {
+    const base = tempDir('kyn-knowledge-seq-');
+    const vault = join(base, 'vault');
+    const project = join(base, 'project');
+    const stateHome = join(base, 'state');
+    mkdirSync(vault);
+    mkdirSync(project);
+    mkdirSync(stateHome);
+
+    const fixedNow = () => '2026-12-28T12:00:00.000Z';
+    const ctx = await connectKnowledge(project, stateHome);
+    const svc = new KnowledgeService(
+      ctx.configStore,
+      ctx.vaultGateway,
+      ctx.projectId,
+      fixedNow,
+      ctx.proposalStore,
+      ctx.reviewStore,
+      ctx.newId,
+      ctx.worktreeId
+    );
+    await svc.init({ vaultPath: vault, namespace: 'seq-proj' });
+    const prop = await svc.propose({
+      id: 'adr-seq-order',
+      type: 'decision',
+      title: 'Ordem monotônica',
+      visibility: 'project',
+      author: 'human:alice',
+      authorRole: 'human',
+      summary: 'Testar desempate no mesmo milissegundo.',
+      body: '# Ordem monotônica\nGarantir sequência determinística.\n',
+      provenance: [{ kind: 'git', ref: 'HEAD' }],
+    });
+
+    const approved = await svc.review({
+      path: prop.path,
+      decision: 'approve',
+      digest: prop.contentDigest,
+      reviewer: 'human:bob',
+      note: 'Primeira revisão',
+    });
+    const revoked = await svc.review({
+      path: prop.path,
+      decision: 'revoke',
+      digest: prop.contentDigest,
+      reviewer: 'human:bob',
+      note: 'Revogação no mesmo instante',
+    });
+
+    expect(approved.receipt.sequence).toBe(1);
+    expect(revoked.receipt.sequence).toBe(2);
+    expect(approved.receipt.recordedAt).toBe(revoked.receipt.recordedAt);
+    const idx = await svc.index();
+    expect(idx.notes.find((n) => n.path === prop.path)?.reviewStatus).toBe('revoked');
+  });
+});

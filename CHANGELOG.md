@@ -1,5 +1,14 @@
 # KynCode — Changelog
 
+## [0.10.0] - 2026-12-28
+
+### Added
+- Governed Knowledge Engine lifecycle (`kyn knowledge propose | review | export`) storing immutable local proposal and review records via `FileRecordRepository` under `knowledge/v1/{proposals,reviews}` and creating proposal notes atomically (create-only `link()`) inside `propostas/`.
+- Monotonic per-path `sequence` on `KnowledgeReviewReceipt` bound to the exact SHA-256 digest, preventing same-millisecond ordering inversions between `approve` and `revoke`, and strict anti-self-approval blocking agent labels (`agent:*`, `bot:*`, `ai:*`, `llm:*`, `assistant`, `codex`, `claude`, `opencode`, `orca`, `antigravity`, `gemini`, `gpt`, `copilot`, `cursor`) as well as reviewer matching the proposal author.
+- External Obsidian edits immediately invalidate prior approvals to `stale`; `export` refuses private, unreviewed, stale, and revoked notes, deduplicates repeated `--paths`, and enforces `--max-chars` over the full formatted JSON response.
+- Opt-in selective Context Engine integration (`kyn prepare --include-knowledge [--max-knowledge-results 3]`) attaching only current human-approved `project` passages within `--max-tokens` without evicting mandatory policies, task, explicit attachments, or baseline repository passages.
+- Extended unit/integration tests (`tests/kyn-knowledge.test.ts`), full CLI E2E smoke test (`scripts/smoke-knowledge.mjs`), and tag sanitization via `shortText` (`assertContextText`).
+
 ## [0.9.0] - 2026-12-28
 
 ### Added
