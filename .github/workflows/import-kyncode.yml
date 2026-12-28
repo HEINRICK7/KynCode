@@ -1,0 +1,21 @@
+name: Import verified KynCode history
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  import:
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and import exact Git history
+        shell: bash
+        run: |
+          set -euo pipefail
+          git bundle verify KynCode.git.bundle
+          git fetch ./KynCode.git.bundle refs/heads/main:refs/heads/imported-kyncode
+          test "$(git rev-parse refs/heads/imported-kyncode)" = b84597031a32325bcbcc8ed4df01b6b2cf8c766f
+          git push origin refs/heads/imported-kyncode:refs/heads/kyncode-source
