@@ -7,6 +7,19 @@
 - Unified local/CI verification and complete preview packaging checks.
 - Original upstream MIT attribution and snapshot provenance documented.
 
+## [0.7.0] - 2026-12-28
+
+### Added
+- Immutable agent contracts and strict project mode; contract-ready harness startup and completion.
+- Exact action preflight, snapshot-bound explicit approvals, scope/security checks of Git-visible changes and potential overlap detection across worktrees.
+- Cumulative measured usage records, token/cost limits, explicit delivery and design review with an evidence checklist.
+- Local contract history, project report and offline HTML dashboard.
+- Real Git/CLI integration scenario for scope, approvals, conflicts, budgets and delivery; no live Orca execution claim.
+
+### Changed
+- Harness context carries the contract and cooperative protocol.
+- Quality snapshots include control configuration. Revalidate pending deliveries when upgrading.
+
 ## [0.6.0] - 2026-12-28
 
 - Insights históricos de qualidade/Harness, falhas recorrentes, métricas por perfil e cobertura explícita de uso.

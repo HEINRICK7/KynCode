@@ -1,0 +1,12 @@
+{
+  "reads": ["AGENTS.md", "package.json", "src/**", "tests/**"],
+  "writes": ["src/domain/example/**", "tests/example.test.ts"],
+  "deny": ["src/domain/example/private/**"],
+  "commands": [
+    {"program": "npm", "args": ["run", "test:run"]}
+  ],
+  "tools": [],
+  "tokenLimit": 25000,
+  "costLimitMicros": 2000000,
+  "designReview": false
+}

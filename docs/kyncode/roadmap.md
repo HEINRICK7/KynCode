@@ -88,14 +88,25 @@ Registry de skills/MCPs com autorização e proveniência; telemetria local opt-
 - [x] Registry local de skill/MCP com SHA-256, revisão, revogação e referências remotas não verificadas, sem conectar/instalar.
 - [x] Duas skills portáteis de governança e design para revisão explícita.
 - [x] E2E local em worktrees com qualidade, retomada, consumo declarado, propostas e registry.
-- [ ] Importadores de uso autenticados por fornecedor, monitoramento em tempo real e dashboard de observabilidade.
+- [ ] Importadores de uso autenticados por fornecedor, monitoramento em tempo real.
 - [ ] Avaliar aprendizado e eficiência em tarefas reais comparáveis; não concluir causalidade a partir das contagens.
 - [ ] Integrar e validar no Orca real, sem instalar hooks ou habilitar ferramentas automaticamente.
 
 Ver [Learning](learning.md) e [Registry](registry.md).
 
-## Próxima fase: 7 — Validação integrada e maturidade
-Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar a publicação do repositório remoto com histórico local e atribuição upstream. Só então propor automação de lifecycle, painel de observabilidade ou publicação externa.
+## Fase 7 — Agent Control (v0.7)
+- [x] Contratos imutáveis ligados a spec, harness, baseline e worktree.
+- [x] Preflight deny-by-default, aprovação de comando/tool vinculada a snapshot, modo estrito opt-in.
+- [x] Auditoria de escopo Git, credenciais comuns, sobreposição entre contratos e orçamento por tentativa.
+- [x] Checklist visual manual, gates atuais, review humano e finalização integrada ao harness.
+- [x] Relatório local dos contratos, histórico de recibos e dashboard HTML offline.
+- [ ] Interceptação real de ferramentas, execução isolada e autenticação de revisão.
+- [ ] Telemetria autenticada de provedor, análise de segurança profunda, revisão visual automatizada e validação com instalação real do Orca.
+
+Ver [Agent Control](control.md).
+
+## Próxima fase: 8 — Validação integrada e maturidade
+Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar a publicação do repositório remoto com histórico local e atribuição upstream. Só então promover automação de lifecycle e publicação externa.
 
 ## Arquitetura de evolução
 Novos módulos ficam sob src/domain, src/application, src/infrastructure e src/presentation conforme necessidade real. A composição ocorre na CLI. Preservar código legado até teste de regressão e migração explícita. Nada de monorepo ou banco de dados antes de necessidade concreta.

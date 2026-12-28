@@ -7,7 +7,7 @@ KynCode is a local-first agent harness for teams that already use Orca, Codex, C
 [Português (Brasil)](README.pt.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Development preview — v0.6.0.** The local CLI and worktree flows are implemented and automatically tested. End-to-end validation with a real Orca session and coding models is still pending. Not yet distributed through npm.
+> **Development preview — v0.7.0.** The local CLI and worktree flows are implemented and automatically tested. End-to-end validation with a real Orca session and coding models is still pending. Not yet distributed through npm.
 
 ## Why KynCode?
 
@@ -21,6 +21,7 @@ Agent runners manage sessions and tools. KynCode provides the project-level cont
 | Specifications | Explicit acceptance criteria connected to configured quality gates |
 | Quality | Reviewable execution plans, real process results and snapshot-bound completion receipts |
 | Harness | Bounded attempts, checkpoints, interruption and recovery records, optional Orca observations |
+| Agent contracts | Deny-by-default action checks, write scope, budget, audit and delivery review |
 | Learning | Local historical metrics, evidence-linked proposals and reviewable skill/MCP metadata |
 
 ## How it fits together
@@ -74,11 +75,13 @@ Follow the [hands-on quickstart](docs/quickstart.md) to create a real specificat
 | Set up | `kyn setup`, `kyn doctor` | Project rules and diagnostic |
 | Define | `kyn spec create` | Acceptance criteria |
 | Prepare | `kyn prepare`, `kyn harness context` | Relevant context and provenance |
-| Execute | `kyn harness start`, `kyn checkpoint` | Attempt and progress records |
+| Execute | `kyn harness start --contract-policy`, `kyn checkpoint` | Attempt and progress records |
 | Transfer | `kyn handoff`, `kyn resume` | Explicit recovery context |
 | Verify | `kyn quality plan`, `kyn quality run` | Reviewable, snapshot-bound evidence |
-| Deliver | `kyn spec finish`, `kyn harness finish` | Completion tied to current evidence |
+| Deliver | `kyn spec finish`, `kyn contract audit`, `kyn contract finish` | Completion tied to current evidence |
 | Improve | `kyn insights report`, `kyn learning proposals`, `kyn registry list` | Historical insights and review candidates |
+
+**New in 0.7:** [Agent Control](docs/kyncode/control.md) binds a reviewed scope to an attempt, blocks noncompliant delivery and generates an offline dashboard with `kyn control dashboard`. KynCode itself enables strict contracts for new executions.
 
 Every command supports help through `--help`. The [documentation index](docs/README.md) links to detailed contracts and examples.
 
@@ -86,6 +89,7 @@ Every command supports help through `--help`. The [documentation index](docs/REA
 
 - New workflows run locally. Memory and receipts live in the Git common directory, shared across worktrees of one clone, not synchronized between machines.
 - The quality runner executes configured local programs after plan review. It is not a sandbox; review scripts and dependencies before execution.
+- Contracts check proposed actions and enforce completion in KynCode, not automatic interception of the external agent.
 - The approval digest binds the reviewed plan, not a person's identity. Completion depends on applicable evidence; it does not prove that a model obeyed every instruction.
 - Orca observations are read-only and optional. KynCode does not launch, stop or monitor external processes continuously.
 - Token budgets are estimates. Usage reporting is explicit; learning does not automatically modify policies, and registry approval does not install or connect tools.

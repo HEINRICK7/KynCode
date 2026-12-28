@@ -46,3 +46,7 @@ Na v0.6, `kyn insights report` analisa o histórico local do clone sem consultar
 - Orquestrar quality gates existentes do Orca sem modificar permissões do agente.
 
 Não ativar permissões irrestritas, não criar bots automaticamente e não copiar arquivos de credenciais para outros worktrees.
+
+## Contratos de agentes (v0.7)
+
+Para execução governada, antes de editar inicie o registro com `kyn harness start --contract-policy /caminho/policy.json --spec SPEC_ID --agent orca --session orca_session_id:SESSAO`. Use o contexto do harness para entregar as regras ao agente. Siga [Agent Control](control.md) para preflight, revisão, auditoria, orçamento e conclusão. O Orca continua executando os agentes; não há hook interceptador instalado.

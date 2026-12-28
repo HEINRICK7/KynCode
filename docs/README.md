@@ -18,6 +18,7 @@
 | Context Engine | [Corpus, budgets, provenance](kyncode/context.md) |
 | Memory Engine | [Checkpoint, handoff, recovery](kyncode/memory.md) |
 | Spec and Quality Engine | [Criteria, plans, gate execution, snapshots](kyncode/quality.md) |
+| Agent Control | [Policy, scope, permissions, budget, delivery review and dashboard](kyncode/control.md) |
 | Agent Harness | [Attempts, lifecycle, recovery, observations](kyncode/harness.md) |
 | Learning & Observability | [Metrics, usage, proposals](kyncode/learning.md) |
 | Skill and MCP Registry | [Resource review and digests](kyncode/registry.md) |

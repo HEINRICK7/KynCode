@@ -28,7 +28,12 @@ export async function gitSnapshot(root: string): Promise<string> {
   }
   hash.update(JSON.stringify(['branch', branch.toString('hex')]));
   const paths = [
-    ...new Set([...(await gitPaths(root)), '.kyncode/quality.json', '.kyncode/governance.md']),
+    ...new Set([
+      ...(await gitPaths(root)),
+      '.kyncode/quality.json',
+      '.kyncode/governance.md',
+      '.kyncode/control.json',
+    ]),
   ].sort();
   let total = 0;
   for (const relative of paths) {

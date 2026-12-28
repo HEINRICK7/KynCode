@@ -2,6 +2,9 @@ import type { Command } from 'commander';
 import { ContextService } from '../../application/context/service.js';
 import type { ContextAttachment } from '../../domain/context/retrieval.js';
 import { LocalContextReader } from '../../infrastructure/context/local-context-reader.js';
+import { connectControl, contractRequired } from '../../infrastructure/control/workspace.js';
+import { readJsonInput } from '../shared/json-input.js';
+import { validatePolicy } from '../../domain/control/model.js';
 import { connectHarness } from '../../infrastructure/harness/workspace.js';
 import { probeOrca, observeOrcaSession } from '../../infrastructure/harness/orca.js';
 
@@ -25,20 +28,42 @@ export function registerHarnessCommands(program: Command) {
       '60'
     )
     .option('--checkpoint <id>', 'Attach an explicit checkpoint from the same workflow')
+    .option('--contract-policy <file>', 'Bind a reviewed contract JSON before edits')
     .option('--project <path>', 'Git worktree root', process.cwd())
-    .action(async ({ spec, agent, session, maxAttempts, timeoutMinutes, checkpoint, project }) => {
-      const { harness } = await connectHarness(project);
-      output(
-        await harness.start({
+    .action(
+      async ({
+        spec,
+        agent,
+        session,
+        maxAttempts,
+        timeoutMinutes,
+        checkpoint,
+        project,
+        contractPolicy,
+      }) => {
+        const policy = contractPolicy ? validatePolicy(await readJsonInput(contractPolicy)) : null;
+        if (!policy && (await contractRequired(project)))
+          throw new Error('Project requires --contract-policy before starting a harness.');
+        const { harness } = await connectHarness(project);
+        const run = await harness.start({
           specId: spec,
           agent,
           session,
           maxAttempts: Number(maxAttempts),
           timeoutMinutes: Number(timeoutMinutes),
           checkpointId: checkpoint,
-        })
-      );
-    });
+        });
+        if (policy) {
+          try {
+            const contract = await (await connectControl(project)).create(run.runId, policy);
+            output({ ...run, contract });
+          } catch (error) {
+            await harness.cancel(run.runId, 'Contract binding failed before execution');
+            throw error;
+          }
+        } else output(run);
+      }
+    );
   group
     .command('list')
     .description('List historical and effective harness states in this clone')
@@ -134,6 +159,17 @@ export function registerHarnessCommands(program: Command) {
           },
         },
       ];
+      const contract = await (await connectControl(project)).forHarness(id);
+      if (contract)
+        attachments.push({
+          kind: 'agent-contract',
+          id: contract.id,
+          content: {
+            contract,
+            instructions:
+              'Before each proposed action call kyn contract check with an exact JSON action. Do not proceed on deny or review; obtain human approval. Finish only with current contract audit and quality evidence. This is a cooperative protocol, not a sandbox.',
+          },
+        });
       if (checkpoint)
         attachments.push({ kind: 'checkpoint', id: checkpoint.id, content: checkpoint });
       const packet = await service.prepare({

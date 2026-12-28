@@ -41,7 +41,7 @@ skills/             Portable, reviewable agent instructions
 | Store | Purpose |
 | --- | --- |
 | `.kyncode/governance.md`, `AGENTS.md`, `CLAUDE.md` | Reviewable project rules and managed agent bridges. |
-| `.kyncode/context.json`, `quality.json`, `registry.json` | Explicit project configuration. |
+| `.kyncode/context.json`, `quality.json`, `registry.json`, `control.json` | Explicit project configuration. |
 | `<git-common-dir>/kyncode/` | Private local runtime records shared by worktrees of a single clone. |
 | `sophiAgents/` | Legacy configuration and generated documentation, not automatically migrated. |
 
@@ -52,3 +52,5 @@ New engine records are immutable through the CLI, but a user with filesystem acc
 Quality execution binds a reviewed spec, configuration, worktree and Git snapshot to results. It blocks completion if evidence is absent, failed or stale. The architecture gate inspects TypeScript/JavaScript imports from `domain` and `application`; it is not a proof of all design principles. It does not cover arbitrary languages, dependencies ignored by Git, environment changes, or adversarial concurrent edits.
 
 Orca is external to KynCode. Its local CLI can be inspected explicitly; observations do not establish successful delivery or authorize access. See the [Harness contract](kyncode/harness.md), [Quality contract](kyncode/quality.md) and [Security policy](../SECURITY.md).
+
+Agent Control (v0.7) adds the contract domain model, application orchestration, Git inspection, immutable evidence adapter and CLI/dashboard. A completion callback at the Harness application boundary invokes the control audit, preserving existing quality receipts. No Git, filesystem, or UI dependency leaks into the policy model. See [Agent Control](kyncode/control.md).

@@ -55,3 +55,6 @@ jobs:
 
       - name: Test Learning and Registry (CLI)
         run: npm run test:learning:e2e
+
+      - name: Test Agent Contracts and Control (CLI)
+        run: npm run test:control:e2e

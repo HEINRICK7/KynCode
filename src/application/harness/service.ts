@@ -28,7 +28,8 @@ export class HarnessService {
     private readonly memory: Memory,
     private readonly newId: () => string,
     private readonly eventId: (runId: string, sequence: number) => string,
-    private readonly now: () => string
+    private readonly now: () => string,
+    private readonly beforeFinish?: (id: string, qualityRunId: string) => Promise<void>
   ) {}
 
   private async histories() {
@@ -179,6 +180,7 @@ export class HarnessService {
     const { events, state } = await this.load(id);
     this.owner(state);
     validateId(qualityRunId, 'quality run ID');
+    await this.beforeFinish?.(id, qualityRunId);
     const result = await this.quality.status(state.specId);
     if (
       result.state !== 'done' ||
