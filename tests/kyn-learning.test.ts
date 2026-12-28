@@ -1,9 +1,27 @@
+import { execFileSync } from 'node:child_process';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { LearningService } from '../src/application/learning/service.js';
 import { analyze, suggestions, type AuditInput } from '../src/domain/learning/analytics.js';
-import { validateUsageDraft } from '../src/domain/learning/records.js';
+import {
+  assertLearningHumanReviewer,
+  learningReviewChallengePayload,
+  validateLearningReviewerBinding,
+  validateReview,
+  validateUsageDraft,
+} from '../src/domain/learning/records.js';
 import { validateRegistryManifest } from '../src/domain/registry/model.js';
+import { connectKnowledge } from '../src/infrastructure/knowledge/workspace.js';
+import { connectLearning } from '../src/infrastructure/learning/workspace.js';
+import { hashRecord, stableRecordId } from '../src/infrastructure/storage/stable-id.js';
+import { ed25519Verifier } from '../src/infrastructure/runtime/workspace.js';
+import { FileRecordRepository } from '../src/infrastructure/storage/file-record-repository.js';
 import type { QualityRun, Specification } from '../src/domain/quality/model.js';
 import { validateHarnessEvent } from '../src/domain/harness/model.js';
+import { validateKnowledgeTrustAuthority } from '../src/domain/knowledge/model.js';
 const projectId = 'a'.repeat(64),
   worktreeId = 'b'.repeat(64),
   snapshot = 'c'.repeat(64),
@@ -269,5 +287,268 @@ describe('metrics invariants', () => {
       /unique closed attempt/i
     );
     expect(() => analyze({ ...closed, histories: [] }, now)).toThrow(/unique closed attempt/i);
+  });
+});
+
+describe('Ed25519 authenticated learning reviews', () => {
+  it('rejects unsigned v1 reviews, agent identities, wrong signatures and metadata tampering', () => {
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+    const attacker = generateKeyPairSync('ed25519');
+    const pubBase64 = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+    const proposalId = 'e'.repeat(64);
+    const challenge = hashRecord(
+      learningReviewChallengePayload({
+        projectId,
+        worktreeId,
+        proposalId,
+        decision: 'accept',
+        reviewer: 'human:alice',
+        reviewerPublicKey: pubBase64,
+        note: 'Investigate regression',
+        recordedAt: now,
+      })
+    );
+    const sigBase64 = sign(null, Buffer.from(challenge, 'utf8'), privateKey).toString('base64');
+    const wrongSig = sign(null, Buffer.from(challenge, 'utf8'), attacker.privateKey).toString(
+      'base64'
+    );
+
+    // Unsigned schemaVersion 1 must be refused.
+    expect(() =>
+      validateReview({
+        schemaVersion: 1,
+        id: stableRecordId('learning-review', proposalId),
+        projectId,
+        worktreeId,
+        recordedAt: now,
+        proposalId,
+        decision: 'accept',
+        note: 'Unsigned legacy',
+      })
+    ).toThrow(/unexpected or missing|unsigned|schemaVersion 2/i);
+
+    for (const bad of ['agent:codex', 'codex', 'claude', 'antigravity', 'gemini', 'copilot']) {
+      expect(() => assertLearningHumanReviewer(bad)).toThrow(/self-approval|agent/i);
+    }
+
+    const valid = validateReview({
+      schemaVersion: 2,
+      id: stableRecordId('learning-review', proposalId),
+      projectId,
+      worktreeId,
+      recordedAt: now,
+      proposalId,
+      decision: 'accept',
+      reviewer: 'human:alice',
+      reviewerPublicKey: pubBase64,
+      challenge,
+      signature: sigBase64,
+      note: 'Investigate regression',
+    });
+    expect(ed25519Verifier.verify(valid.reviewerPublicKey, valid.challenge, valid.signature)).toBe(
+      true
+    );
+    expect(ed25519Verifier.verify(valid.reviewerPublicKey, valid.challenge, wrongSig)).toBe(false);
+
+    // Tampered note changes challenge digest and fails verification.
+    const tamperedChallenge = hashRecord(
+      learningReviewChallengePayload({ ...valid, note: 'Tampered note' })
+    );
+    expect(tamperedChallenge).not.toBe(valid.challenge);
+    expect(
+      ed25519Verifier.verify(valid.reviewerPublicKey, tamperedChallenge, valid.signature)
+    ).toBe(false);
+  });
+
+  it('reuses the shared project trust authority for reviewer enrollment and preserves legacy v1 unsigned reviews without auto-trust', async () => {
+    const temps: string[] = [];
+    const root = mkdtempSync(join(tmpdir(), 'kyn-learning-auth-'));
+    temps.push(root);
+    try {
+      execFileSync('git', ['-C', root, 'init', '-b', 'main']);
+      const knowledge = await connectKnowledge(root);
+      const authority = generateKeyPairSync('ed25519');
+      const rogueAuthority = generateKeyPairSync('ed25519');
+      const alice = generateKeyPairSync('ed25519');
+      const authPub = authority.publicKey
+        .export({ type: 'spki', format: 'der' })
+        .toString('base64');
+      const alicePub = alice.publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
+
+      const learning = await connectLearning(root);
+      // Cannot enroll reviewer before shared project trust authority is configured.
+      await expect(
+        learning.reviewerEnrollmentChallenge({ reviewer: 'human:alice', publicKey: alicePub })
+      ).rejects.toThrow(/trust authority is not configured/i);
+
+      await knowledge.authorityStore.save(
+        validateKnowledgeTrustAuthority({
+          schemaVersion: 1,
+          projectId: knowledge.projectId,
+          authorityPublicKey: authPub,
+          authorityFingerprint: hashRecord(['ed25519-spki', authPub]),
+          configuredAt: now,
+        })
+      );
+
+      const ch = await learning.reviewerEnrollmentChallenge({
+        reviewer: 'human:alice',
+        publicKey: alicePub,
+      });
+      const rogueSig = sign(
+        null,
+        Buffer.from(ch.challenge, 'utf8'),
+        rogueAuthority.privateKey
+      ).toString('base64');
+      await expect(
+        learning.registerReviewer({
+          reviewer: 'human:alice',
+          publicKey: alicePub,
+          authoritySignature: rogueSig,
+        })
+      ).rejects.toThrow(/invalid project trust authority/i);
+
+      const authSig = sign(null, Buffer.from(ch.challenge, 'utf8'), authority.privateKey).toString(
+        'base64'
+      );
+      const enrolled = await learning.registerReviewer({
+        reviewer: 'human:alice',
+        publicKey: alicePub,
+        authoritySignature: authSig,
+      });
+      expect(enrolled.schemaVersion).toBe(2);
+      expect(await learning.listReviewers()).toHaveLength(1);
+
+      // Tampering enrollmentSignature fails closed.
+      const storageRoot = join(
+        knowledge.workspace.storage.base,
+        ...knowledge.workspace.storage.prefix,
+        'learning'
+      );
+      const reviewerFile = join(storageRoot, 'v2', 'reviewers', `${enrolled.id}.json`);
+      const reviewerOrig = readFileSync(reviewerFile, 'utf8');
+      writeFileSync(
+        reviewerFile,
+        JSON.stringify({ ...JSON.parse(reviewerOrig), enrollmentSignature: rogueSig }) + '\n',
+        { mode: 0o600 }
+      );
+      await expect(learning.listReviewers()).rejects.toThrow(/invalid or tampered/i);
+      writeFileSync(reviewerFile, reviewerOrig, { mode: 0o600 });
+
+      // Legacy unsigned v1 learning review under learning/v1/reviews is preserved untouched and NOT trusted.
+      const legacyDir = join(storageRoot, 'v1', 'reviews');
+      mkdirSync(legacyDir, { recursive: true, mode: 0o700 });
+      const proposal = suggestions(analyze(input, now))[0];
+      const proposalId = hashRecord({ projectId: knowledge.projectId, proposal });
+      const legacyId = stableRecordId('learning-review', proposalId);
+      const legacyJson =
+        JSON.stringify(
+          {
+            schemaVersion: 1,
+            id: legacyId,
+            projectId: knowledge.projectId,
+            worktreeId: knowledge.worktreeId,
+            recordedAt: now,
+            proposalId,
+            decision: 'accept',
+            note: 'Legacy unsigned v1 review',
+          },
+          null,
+          2
+        ) + '\n';
+      const legacyFile = join(legacyDir, `${legacyId}.json`);
+      writeFileSync(legacyFile, legacyJson, { mode: 0o600 });
+
+      // Dropping a schemaVersion: 1 review into learning/v2/reviews fails closed.
+      const v2ReviewsDir = join(storageRoot, 'v2', 'reviews');
+      mkdirSync(v2ReviewsDir, { recursive: true, mode: 0o700 });
+      const rogueV1InV2 = join(v2ReviewsDir, `${legacyId}.json`);
+      writeFileSync(rogueV1InV2, legacyJson, { mode: 0o600 });
+      await expect(learning.reviewHistory()).rejects.toThrow(/invalid/i);
+      rmSync(rogueV1InV2);
+
+      // Build LearningService over stubbed quality/harness with the real v2 stores + shared authority.
+      const svc = new LearningService(
+        { projectId: knowledge.projectId, worktreeId: knowledge.worktreeId },
+        {
+          auditHistory: async () => ({
+            specs: [{ ...spec, projectId: knowledge.projectId }],
+            runs: [
+              { ...run(1), projectId: knowledge.projectId, worktreeId: knowledge.worktreeId },
+              { ...run(2), projectId: knowledge.projectId, worktreeId: knowledge.worktreeId },
+            ],
+            completions: [],
+          }),
+        },
+        { auditHistory: async () => [] },
+        new FileRecordRepository(
+          knowledge.workspace.storage.base,
+          [...knowledge.workspace.storage.prefix, 'learning', 'v1', 'usage'],
+          (x) => x as never,
+          'usage',
+          16000,
+          knowledge.workspace.storage.createBase
+        ),
+        new FileRecordRepository(
+          knowledge.workspace.storage.base,
+          [...knowledge.workspace.storage.prefix, 'learning', 'v2', 'reviews'],
+          validateReview,
+          'learning review',
+          16000,
+          knowledge.workspace.storage.createBase
+        ),
+        hashRecord,
+        stableRecordId,
+        () => now,
+        new FileRecordRepository(
+          knowledge.workspace.storage.base,
+          [...knowledge.workspace.storage.prefix, 'learning', 'v2', 'reviewers'],
+          validateLearningReviewerBinding,
+          'learning reviewer',
+          16000,
+          knowledge.workspace.storage.createBase
+        ),
+        ed25519Verifier,
+        knowledge.authorityStore
+      );
+
+      // Legacy unsigned v1 review does NOT approve the proposal.
+      const current = await svc.proposals();
+      expect(current).toHaveLength(1);
+      expect(current[0].disposition).toBe('pending');
+      expect(current[0].review).toBeNull();
+
+      // Re-reviewing with authority-enrolled Ed25519 key succeeds into v2/ and leaves v1/ byte-identical.
+      const rch = await svc.reviewChallenge({
+        proposalId: current[0].id,
+        decision: 'accept',
+        reviewer: 'human:alice',
+        note: 'Re-approved with shared authority',
+      });
+      const rsig = sign(null, Buffer.from(rch.challenge, 'utf8'), alice.privateKey).toString(
+        'base64'
+      );
+      const saved = await svc.review({
+        proposalId: current[0].id,
+        decision: 'accept',
+        reviewer: 'human:alice',
+        note: rch.note,
+        recordedAt: rch.recordedAt,
+        signature: rsig,
+      });
+      expect(saved.schemaVersion).toBe(2);
+      expect(readFileSync(legacyFile, 'utf8')).toBe(legacyJson);
+
+      // Tampering repo pin .kyncode/knowledge-trust.json to a rogue authority fails closed.
+      await knowledge.authorityStore.writeRepoPin({
+        schemaVersion: 1,
+        authorityPublicKey: rogueAuthority.publicKey
+          .export({ type: 'spki', format: 'der' })
+          .toString('base64'),
+      });
+      await expect(svc.reviewHistory()).rejects.toThrow(/mismatch/i);
+    } finally {
+      for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

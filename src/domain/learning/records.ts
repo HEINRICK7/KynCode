@@ -1,3 +1,4 @@
+import { ed25519PublicKey, ed25519Signature } from '../knowledge/model.js';
 import { validateId } from '../memory/checkpoint.js';
 import {
   exactObject,
@@ -7,6 +8,20 @@ import {
   label,
   shortText,
 } from '../shared/record-validation.js';
+
+export { ed25519PublicKey, ed25519Signature };
+
+export function assertLearningHumanReviewer(reviewer: string): string {
+  const validated = label(reviewer, 128);
+  if (
+    /^(?:agent:|bot:|ai:|llm:|assistant(?:$|[:._-])|codex(?:$|[:._-])|claude(?:$|[:._-])|opencode(?:$|[:._-])|orca(?:$|[:._-])|antigravity(?:$|[:._-])|gemini(?:$|[:._-])|gpt(?:$|[:._-])|copilot(?:$|[:._-])|cursor(?:$|[:._-]))/i.test(
+      validated
+    )
+  ) {
+    throw new Error('Self-approval forbidden: agent identities cannot review learning proposals.');
+  }
+  return validated;
+}
 
 export interface UsageDraft {
   harnessId: string;
@@ -25,16 +40,101 @@ export interface UsageRecord extends UsageDraft {
   worktreeId: string;
   recordedAt: string;
 }
+
+export function learningReviewerEnrollmentPayload(input: {
+  projectId: string;
+  authorityPublicKey: string;
+  reviewer: string;
+  publicKey: string;
+}) {
+  return [
+    'kyncode:learning-reviewer-enrollment:v1',
+    input.projectId,
+    input.authorityPublicKey,
+    input.reviewer,
+    input.publicKey,
+  ] as const;
+}
+
+export interface LearningReviewerBinding {
+  schemaVersion: 2;
+  id: string;
+  projectId: string;
+  reviewer: string;
+  publicKey: string;
+  keyFingerprint: string;
+  authorityPublicKey: string;
+  enrollmentChallenge: string;
+  enrollmentSignature: string;
+  registeredAt: string;
+}
+
+export function validateLearningReviewerBinding(input: unknown): LearningReviewerBinding {
+  const v = exactObject(input, [
+    'schemaVersion',
+    'id',
+    'projectId',
+    'reviewer',
+    'publicKey',
+    'keyFingerprint',
+    'authorityPublicKey',
+    'enrollmentChallenge',
+    'enrollmentSignature',
+    'registeredAt',
+  ]);
+  if (v.schemaVersion !== 2) throw new Error('Invalid learning reviewer binding schema.');
+  return {
+    schemaVersion: 2,
+    id: validateId(v.id),
+    projectId: digest(v.projectId),
+    reviewer: assertLearningHumanReviewer(String(v.reviewer)),
+    publicKey: ed25519PublicKey(v.publicKey),
+    keyFingerprint: digest(v.keyFingerprint),
+    authorityPublicKey: ed25519PublicKey(v.authorityPublicKey),
+    enrollmentChallenge: digest(v.enrollmentChallenge),
+    enrollmentSignature: ed25519Signature(v.enrollmentSignature),
+    registeredAt: instant(v.registeredAt),
+  };
+}
+
+export function learningReviewChallengePayload(input: {
+  projectId: string;
+  worktreeId: string;
+  proposalId: string;
+  decision: 'accept' | 'dismiss';
+  reviewer: string;
+  reviewerPublicKey: string;
+  note: string;
+  recordedAt: string;
+}) {
+  return [
+    'kyncode:learning-review-signature:v1',
+    input.projectId,
+    input.worktreeId,
+    input.proposalId,
+    input.decision,
+    input.reviewer,
+    input.reviewerPublicKey,
+    input.note,
+    input.recordedAt,
+  ] as const;
+}
+
 export interface LearningReview {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
   projectId: string;
   worktreeId: string;
   recordedAt: string;
   proposalId: string;
   decision: 'accept' | 'dismiss';
+  reviewer: string;
+  reviewerPublicKey: string;
+  challenge: string;
+  signature: string;
   note: string;
 }
+
 const usageKeys = [
   'harnessId',
   'attempt',
@@ -86,17 +186,32 @@ export function validateUsage(input: unknown): UsageRecord {
   };
 }
 export function validateReview(input: unknown): LearningReview {
-  const v = exactObject(input, [...recordKeys, 'proposalId', 'decision', 'note']);
-  if (v.schemaVersion !== 1 || (v.decision !== 'accept' && v.decision !== 'dismiss'))
-    throw new Error('Invalid learning review.');
+  const v = exactObject(input, [
+    ...recordKeys,
+    'proposalId',
+    'decision',
+    'reviewer',
+    'reviewerPublicKey',
+    'challenge',
+    'signature',
+    'note',
+  ]);
+  if (v.schemaVersion !== 2 || (v.decision !== 'accept' && v.decision !== 'dismiss'))
+    throw new Error(
+      'Invalid or unsigned learning review; schemaVersion 2 with Ed25519 signature is required.'
+    );
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: validateId(v.id),
     projectId: digest(v.projectId),
     worktreeId: digest(v.worktreeId),
     recordedAt: instant(v.recordedAt),
     proposalId: digest(v.proposalId),
     decision: v.decision,
+    reviewer: assertLearningHumanReviewer(String(v.reviewer)),
+    reviewerPublicKey: ed25519PublicKey(v.reviewerPublicKey),
+    challenge: digest(v.challenge),
+    signature: ed25519Signature(v.signature),
     note: shortText(v.note),
   };
 }

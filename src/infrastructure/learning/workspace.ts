@@ -1,7 +1,13 @@
 import { LearningService } from '../../application/learning/service.js';
-import { validateUsage, validateReview } from '../../domain/learning/records.js';
+import {
+  validateLearningReviewerBinding,
+  validateReview,
+  validateUsage,
+} from '../../domain/learning/records.js';
 import { connectHarness } from '../harness/workspace.js';
+import { createProjectTrustAuthorityStore } from '../knowledge/workspace.js';
 import { connectQuality } from '../quality/workspace.js';
+import { ed25519Verifier } from '../runtime/workspace.js';
 import { FileRecordRepository } from '../storage/file-record-repository.js';
 import { hashRecord, stableRecordId } from '../storage/stable-id.js';
 
@@ -23,7 +29,7 @@ export async function connectLearning(project: string) {
     ),
     new FileRecordRepository(
       base,
-      [...prefix, 'learning', 'v1', 'reviews'],
+      [...prefix, 'learning', 'v2', 'reviews'],
       validateReview,
       'learning review',
       16000,
@@ -31,6 +37,16 @@ export async function connectLearning(project: string) {
     ),
     hashRecord,
     stableRecordId,
-    () => new Date().toISOString()
+    () => new Date().toISOString(),
+    new FileRecordRepository(
+      base,
+      [...prefix, 'learning', 'v2', 'reviewers'],
+      validateLearningReviewerBinding,
+      'learning reviewer',
+      16000,
+      createBase
+    ),
+    ed25519Verifier,
+    createProjectTrustAuthorityStore(workspace)
   );
 }
