@@ -116,17 +116,19 @@ Ver [Agent Control](control.md).
 
 Ver [Native Runtime](runtime.md).
 
-## Próxima fase: 9 — Validação em ambiente real e maturidade
-Consolidar os contratos da CLI, testar um projeto real com dois agentes no Orca, medir utilidade/compreensão de contexto, revisar retenção, backups e migração, amadurecer a configuração e preparar a publicação do repositório remoto com histórico local e atribuição upstream. Só então promover automação de lifecycle e publicação externa.
+## Próxima fase: 9 — Uso diário e medição em projetos reais
+Consolidado o núcleo até a `v0.11.0` (Governance, Context, Memory, Quality, Harness, Learning com autoridade compartilhada Ed25519, Agent Control, Native Runtime, Knowledge Engine endurecido e Intelligence Engine), a prioridade deixa de ser adicionar novos módulos e passa a ser **usar o KynCode diariamente em projetos reais** (como **NaConta**, **Plantoo** e **Visada Insights**), medindo redução real de retrabalho, erros recorrentes, consumo de contexto e violações arquiteturais, além de validar isolamento de chaves no sistema operacional e hooks nativos do Claude Code/Codex.
 
-## Knowledge Engine (v0.9–v0.10)
+## Knowledge Engine e Intelligence Engine (v0.9–v0.11.0)
 - [x] Configuração explícita de vault Markdown/Obsidian fora do Git (`kyn knowledge init`), sem sobrescrever notas existentes.
-- [x] Indexação somente de metadados (`kyn knowledge index`) com validação canônica, bloqueio de symlinks/hidden/`.obsidian`/binários/YAML perigoso/credenciais e isolamento entre projetos.
-- [x] Busca lexical determinística (`kyn knowledge search`) reaproveitando o motor BM25 do Context Engine, sem rede, LLM ou app Obsidian obrigatório.
-- [x] Propostas revisáveis (`kyn knowledge propose`), recuperação segura de órfãs (`kyn knowledge recover-proposals`), registro de revisores humanos com chave pública Ed25519 (`kyn knowledge reviewer add|list`), recibos imutáveis assinados e encadeados por `vaultId` e sequência atômica (`kyn knowledge review-challenge|review`), exportação sanitizada (`kyn knowledge export`) e integração seletiva opt-in ao Context Engine (`kyn prepare --include-knowledge`).
-- [ ] Aprendizado revisável entre entregas, detecção de erros recorrentes e recomendações baseadas em evidências (`v0.11.0`).
+- [x] Indexação somente de metadados (`kyn knowledge index`) com validação canônica, bloqueio de symlinks/hidden/`.obsidian`/binários/YAML perigoso/credenciais e isolamento entre projetos (`v0.9.0`).
+- [x] Busca lexical determinística (`kyn knowledge search`) reaproveitando o motor BM25 do Context Engine, sem rede, LLM ou app Obsidian obrigatório (`v0.9.0`).
+- [x] Propostas revisáveis (`kyn knowledge propose`), recuperação segura de órfãs (`kyn knowledge recover-proposals`), recibos imutáveis assinados e encadeados por `vaultId` e sequência atômica, exportação sanitizada (`kyn knowledge export`) e integração seletiva opt-in (`kyn prepare --include-knowledge`) (`v0.10.0`).
+- [x] Autoridade de confiança Ed25519 compartilhada (`kyn knowledge authority init|show`, `.kyncode/knowledge-trust.json`), cadastro assinado de revisores (`kyn knowledge reviewer challenge|add`, `kyn learning reviewer challenge|add`), assinatura `v2` de metadados completos, proteção contra rollback em 3 camadas (`knowledge/v2/heads/`, `.kyncode-chain-head.json`, `kyn knowledge head anchor|verify`) e migração `v0.10.0` → `v2` sem auto-confiança (`v0.10.1` + integração `LearningReview`).
+- [x] Aprendizado revisável entre entregas, correlação de evidências (`kyn learning correlate`), promoção deduplicada (`kyn learning promote`), auditoria não mutativa (`kyn knowledge audit`), recomendações preventivas (`kyn learning advise`), métricas (`kyn learning metrics`), snapshot único consistente do vault e suporte a digests hexadecimais numéricos no frontmatter (`v0.11.0`).
+- [ ] Adoção contínua em projetos reais com vaults Obsidian de produção e medição empírica de retrabalho/contexto.
 
-Ver [Knowledge Engine](knowledge.md).
+Ver [Knowledge Engine](knowledge.md) e [Intelligence Engine](intelligence.md).
 
 ## Arquitetura de evolução
 Novos módulos ficam sob src/domain, src/application, src/infrastructure e src/presentation conforme necessidade real. A composição ocorre na CLI. Preservar código legado até teste de regressão e migração explícita. Nada de monorepo ou banco de dados antes de necessidade concreta.

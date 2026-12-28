@@ -1,4 +1,4 @@
-# Knowledge Engine (v0.10.1) — Conhecimento governado e endurecido
+# Knowledge Engine (v0.10.1–v0.11.0) — Conhecimento governado e endurecido
 
 [Documentação](../README.md) · [Context Engine](context.md) · [Arquitetura](../architecture.md) · [Segurança](../../SECURITY.md) · [Guia de continuidade](../../GUIA_PARA_AGENTE.md)
 
@@ -36,13 +36,15 @@ kyn prepare --task "<tarefa>" [--include-knowledge] [--max-knowledge-results 3] 
 - **`head show | challenge | anchor | verify` (proteção contra rollback e truncamento de cauda):** além da verificação da cadeia contígua `1..k`, cada revisão atualiza `knowledge/v2/heads/` (high-water local) e `.kyncode-chain-head.json` (espelho no vault). Para resistir à limpeza simultânea de ambos, a autoridade pode assinar uma âncora externa (`kyncode:knowledge-head-anchor:v1`) armazenada fora do clone/vault e fixada via `--pin` ou verificada via `--head-anchor`.
 - **Migração `v0.10.0` → `v0.10.1`:** revisores, recibos e high-waters `v0.10.1` usam `schemaVersion: 2` sob `knowledge/v2/{reviewers,reviews,heads}`. Os registros legados `knowledge/v1/{reviewers,reviews}` permanecem preservados intactos em disco (somente leitura) e **nunca** são considerados válidos ou confiáveis automaticamente (`showAuthority().legacyV1.autoTrusted === false`). É necessário inicializar a autoridade de confiança, recadastrar revisores com assinatura da autoridade e reaprovar notas em `v2`.
 - **`init`, `index`, `search`, `propose`, `recover-proposals`, `export`, `kyn prepare --include-knowledge`:** mantêm todos os guardrails de propriedade exclusiva de namespace (`.kyncode-owner.json` com `vaultId`), privacidade no `index`, limites globais de varredura, orçamento JSON integral (`budgetScope: "full-json-response"`), rollback/recuperação segura de órfãs e não-deslocamento de políticas/passagens do repositório.
+- **Digests numéricos no frontmatter (`v0.11.0`):** strings formadas apenas por dígitos em campos de metadados e `provenance` (ex.: digest SHA-256 composto só de `0-9`, `id: 00123`, `ref` numérico) são preservadas literalmente como strings via `parseStringScalar`, enquanto `schemaVersion` continua validado como inteiro.
+- **Consistência de snapshot único (`v0.11.0`):** o Intelligence Engine lê o corpus e valida os recibos em um único snapshot (`KnowledgeService.snapshotForIntelligence()`), garantindo `sha256Text(content) === note.sha256 === receipt.contentDigest`.
 
 ## Limites de segurança do ambiente local
 
 - **Custódia das chaves privadas:** KynCode nunca recebe nem armazena chaves privadas Ed25519; a chave da autoridade e as chaves dos revisores devem permanecer em ambiente externo inacessível aos agentes.
-- **Atacante local com escrita irrestrita:** o high-water local (`knowledge/v1/heads/`) detecta truncamento acidental ou remoção apenas em `reviews/`, e o espelho `.kyncode-chain-head.json` detecta limpeza de `heads/`. Porém, um atacante com escrita simultânea no clone, no vault e no arquivo de âncora poderia reescrever todos os artefatos locais; por isso a proteção forte contra rollback exige manter a âncora externa em mídia/repositório read-only ou fora do host (`--head-anchor`).
+- **Atacante local com escrita irrestrita:** o high-water local (`knowledge/v2/heads/`) detecta truncamento acidental ou remoção apenas em `reviews/`, e o espelho `.kyncode-chain-head.json` detecta limpeza de `heads/`. Porém, um atacante com escrita simultânea no clone, no vault e no arquivo de âncora poderia reescrever todos os artefatos locais; por isso a proteção forte contra rollback exige manter a âncora externa em mídia/repositório read-only ou fora do host (`--head-anchor`).
 - **Não é sandbox de SO:** KynCode não isola processos do agente, não substitui permissões do sistema operacional, não sincroniza entre máquinas nem chama APIs externas.
 
-## Próxima fatia (ainda não implementada)
+## Auditoria e inteligência acumulativa (`v0.11.0`)
 
-Aprendizado revisável entre projetos/agentes com detecção de erros recorrentes e recomendações baseadas em evidências (`v0.11.0`).
+A auditoria não mutativa (`kyn knowledge audit`) e a integração acumulativa com Quality, Harness, Agent Control e Learning estão documentadas em [Intelligence Engine](intelligence.md).

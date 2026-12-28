@@ -7,7 +7,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 [English](README.md) · [Primeiros passos](docs/quickstart.md) · [Documentação](docs/README.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Prévia de desenvolvimento — v0.10.1.** A CLI, os fluxos entre worktrees e o Knowledge Engine governado (`authority`, `reviewer`, `propose`, `review`, `head`, `export`, `prepare --include-knowledge` opt-in) estão implementados e testados automaticamente. A validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
+> **Prévia de desenvolvimento — v0.11.0.** A CLI, os fluxos entre worktrees, o Knowledge Engine endurecido (`authority`, `reviewer`, `propose`, `review`, `head`, `export`, `prepare --include-knowledge` opt-in), revisões Ed25519 de Learning sob a autoridade compartilhada e o Intelligence Engine baseado em evidências (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) estão implementados e testados automaticamente. A próxima prioridade é adoção diária e medição em projetos reais (NaConta, Plantoo, Visada Insights); a validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
 
 ## O que o KynCode resolve?
 
@@ -83,7 +83,7 @@ Revise a política e os arquivos gerados antes do commit no branch base. Os novo
 
 **Novo em 0.8:** [Runtime nativo](docs/kyncode/runtime.md) para hooks documentados de Claude Code e Codex usados no Orca, aprovações Ed25519 destacadas e observações correlacionadas. O vínculo e a instalação são explícitos; os hooks ainda precisam ser validados no host real.
 
-**Novo em 0.10:** [Knowledge Engine](docs/kyncode/knowledge.md) adiciona `kyn knowledge reviewer add|list | propose | recover-proposals | review-challenge | review | export` e `kyn prepare --include-knowledge` (opt-in), reaproveitando a verificação Ed25519 do Native Runtime para autenticar revisores humanos (chaves privadas fora do acesso dos agentes), vinculando cada recibo a projeto, `vaultId`, caminho, ID da nota, SHA-256, decisão, revisor e sequência atômica encadeada, com detecção fail-closed de adulteração/replay, recuperação segura de órfãs, exportação com orçamento JSON integral e preservação das passagens do repositório no contexto. Notas continuam sendo dados não confiáveis, sem autoridade sobre políticas.
+**Novo em 0.11:** [Intelligence Engine](docs/kyncode/intelligence.md) conecta Quality, Harness, Agent Control e Knowledge Engine via `kyn learning correlate | metrics | promote | advise` e `kyn knowledge audit`, transformando falhas recorrentes verificáveis em propostas deduplicadas com proveniência para revisão humana Ed25519 e orientação preventiva — sem LLM, banco de dados, autoaprovação, edição automática de políticas ou vazamento de notas privadas.
 
 Consulte `--help` em qualquer comando e o [índice de documentação](docs/README.md) para contratos e exemplos completos.
 
@@ -115,4 +115,4 @@ MIT. Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.co
 
 ## Continuidade para agentes
 
-Consulte o [guia de continuidade e evolução](GUIA_PARA_AGENTE.md) para entender a arquitetura, os guardrails, a validação e a proposta de Knowledge Engine com Obsidian.
+Consulte o [guia de continuidade e evolução](GUIA_PARA_AGENTE.md) para entender a arquitetura, os guardrails, a baseline `v0.11.0` e a próxima fase de adoção em projetos reais.

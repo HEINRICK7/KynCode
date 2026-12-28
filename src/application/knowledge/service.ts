@@ -162,7 +162,8 @@ export class KnowledgeService {
     private readonly authorityStore?: KnowledgeAuthorityStore,
     private readonly headStore?: KnowledgeRecordStore<KnowledgeLocalHighWater>,
     private readonly anchorGateway?: KnowledgeHeadAnchorGateway,
-    private readonly legacyV1Inspector?: KnowledgeLegacyV1Inspector
+    private readonly legacyV1Inspector?: KnowledgeLegacyV1Inspector,
+    private readonly sha256Text?: (content: string) => string
   ) {}
 
   private requireCryptoDeps(): {
@@ -1389,5 +1390,87 @@ export class KnowledgeService {
       task: input.task,
       maxResults: input.maxResults,
     });
+  }
+
+  /**
+   * Reads the vault corpus and verified review receipts in ONE single snapshot so
+   * Intelligence Engine never associates an old approval with newly edited note content.
+   */
+  async snapshotForIntelligence(headAnchorPath?: string) {
+    const configRaw = await this.configStore.load();
+    if (!configRaw) {
+      return {
+        vaultInitialized: false as const,
+        vaultId: null,
+        notes: [] as Array<{
+          path: string;
+          noteId: string;
+          title: string;
+          type: ReturnType<typeof parseKnowledgeNote>['type'];
+          declaredStatus: ReturnType<typeof parseKnowledgeNote>['declaredStatus'];
+          reviewStatus: ReturnType<typeof parseKnowledgeNote>['reviewStatus'];
+          reviewReceiptId: string | null;
+          visibility: ReturnType<typeof parseKnowledgeNote>['visibility'];
+          isProposal: boolean;
+          tags: string[];
+          provenance: ReturnType<typeof parseKnowledgeNote>['provenance'];
+          sha256: string;
+          bytes: number;
+          content?: string;
+        }>,
+        privateNotesOmitted: 0,
+      };
+    }
+    if (configRaw.projectId !== this.projectId) {
+      throw new Error('Knowledge configuration belongs to a different project.');
+    }
+    const config = validateKnowledgeConfig(configRaw);
+    const [corpus, reviews] = await Promise.all([
+      this.vaultGateway.readCorpus(config),
+      this.loadVerifiedReviews(config, headAnchorPath),
+    ]);
+    const indexed = indexKnowledgeCorpus(
+      corpus.notes,
+      { projectId: config.projectId, namespace: config.namespace, vaultId: config.vaultId },
+      { includePrivate: false, reviews }
+    );
+    const reviewsById = new Map(reviews.map((r) => [r.id, r]));
+    const notes = indexed.notes.map((n) => {
+      let approvedContent: string | undefined;
+      if (n.visibility === 'project' && n.reviewStatus === 'approved') {
+        const receipt = n.reviewReceiptId ? reviewsById.get(n.reviewReceiptId) : undefined;
+        if (
+          !receipt ||
+          receipt.decision !== 'approve' ||
+          receipt.contentDigest !== n.sha256 ||
+          (this.sha256Text !== undefined && this.sha256Text(n.content) !== n.sha256)
+        ) {
+          throw new Error('Approved knowledge snapshot integrity mismatch.');
+        }
+        approvedContent = n.content;
+      }
+      return {
+        path: n.path,
+        noteId: n.noteId,
+        title: n.title,
+        type: n.type,
+        declaredStatus: n.declaredStatus,
+        reviewStatus: n.reviewStatus,
+        reviewReceiptId: n.reviewReceiptId,
+        visibility: n.visibility,
+        isProposal: n.isProposal,
+        tags: n.tags,
+        provenance: n.provenance,
+        sha256: n.sha256,
+        bytes: n.bytes,
+        ...(approvedContent !== undefined ? { content: approvedContent } : {}),
+      };
+    });
+    return {
+      vaultInitialized: true as const,
+      vaultId: config.vaultId,
+      notes,
+      privateNotesOmitted: indexed.omitted.private,
+    };
   }
 }

@@ -678,6 +678,12 @@ function unquote(raw: string): string {
   return trimmed;
 }
 
+function parseStringScalar(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (trimmed === '' || trimmed === 'null' || trimmed === '~') return null;
+  return unquote(trimmed);
+}
+
 function parseScalar(raw: string): string | number | null {
   const trimmed = raw.trim();
   if (trimmed === '' || trimmed === 'null' || trimmed === '~') return null;
@@ -731,7 +737,7 @@ function parseFrontmatterBlock(lines: readonly string[]): Record<string, unknown
       continue;
     }
     if (rest !== '') {
-      data[key] = parseScalar(rest);
+      data[key] = key === 'schemaVersion' ? parseScalar(rest) : parseStringScalar(rest);
       index++;
       continue;
     }
@@ -751,7 +757,7 @@ function parseFrontmatterBlock(lines: readonly string[]): Record<string, unknown
       const mapEntry = /^([A-Za-z][A-Za-z0-9_-]*):(.*)$/.exec(itemText);
       if (key === 'provenance' && mapEntry) {
         const entry: Record<string, unknown> = {
-          [mapEntry[1]]: parseScalar(mapEntry[2]),
+          [mapEntry[1]]: parseStringScalar(mapEntry[2]),
         };
         index++;
         while (index < lines.length) {
@@ -764,7 +770,7 @@ function parseFrontmatterBlock(lines: readonly string[]): Record<string, unknown
           if (/^\s*-\s/.test(cont) || !/^\s{2,}[A-Za-z]/.test(cont)) break;
           const field = /^\s+([A-Za-z][A-Za-z0-9_-]*):(.*)$/.exec(cont);
           if (!field || Object.hasOwn(entry, field[1])) throw new Error('invalid_frontmatter');
-          entry[field[1]] = parseScalar(field[2]);
+          entry[field[1]] = parseStringScalar(field[2]);
           index++;
         }
         list.push(entry);

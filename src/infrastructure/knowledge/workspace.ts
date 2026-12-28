@@ -969,6 +969,8 @@ export async function connectKnowledge(
     signatures: ed25519Verifier,
     hash: hashRecord,
     stableId: stableRecordId,
+    sha256Text: (content: string) =>
+      createHash('sha256').update(Buffer.from(content, 'utf8')).digest('hex'),
     newId: randomUUID,
     now: () => new Date().toISOString(),
   };

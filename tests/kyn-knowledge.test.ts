@@ -1581,4 +1581,50 @@ describe('Knowledge Engine governance v0.10.1 (authority, full metadata signing,
     expect(readFileSync(legacyReviewerPath, 'utf8')).toBe(legacyReviewerJson);
     expect(readFileSync(legacyReviewPath, 'utf8')).toBe(legacyReviewJson);
   });
+
+  it('preserves numeric-only digests, IDs and refs in frontmatter while keeping schemaVersion integer-validated', () => {
+    const zerosDigest = '0'.repeat(64);
+    const decimalDigest = '1234567890123456789012345678901234567890123456789012345678901234';
+    const content = [
+      '---',
+      'schemaVersion: 1',
+      'id: 00123',
+      'type: decision',
+      'status: proposed',
+      'provenance:',
+      '  - kind: git',
+      '    ref: 12345678901234567890',
+      '    path: src/a.ts',
+      `    digest: ${zerosDigest}`,
+      '  - kind: git',
+      '    ref: 00042',
+      '    path: src/b.ts',
+      `    digest: ${decimalDigest}`,
+      '---',
+      '# Numeric digests test',
+      '',
+    ].join('\n');
+
+    const parsed = parseKnowledgeNote(
+      { path: 'decisoes/numeric-digest.md', content, sha256: sha('a'), bytes: content.length },
+      scope
+    );
+    expect(parsed.noteId).toBe('00123');
+    expect(parsed.provenance).toEqual([
+      { kind: 'git', ref: '12345678901234567890', path: 'src/a.ts', digest: zerosDigest },
+      { kind: 'git', ref: '00042', path: 'src/b.ts', digest: decimalDigest },
+    ]);
+
+    expect(() =>
+      parseKnowledgeNote(
+        {
+          path: 'decisoes/bad-schema.md',
+          content: '---\nschemaVersion: 2\n---\n# Bad schema\n',
+          sha256: sha('b'),
+          bytes: 40,
+        },
+        scope
+      )
+    ).toThrow(/invalid_frontmatter/i);
+  });
 });
