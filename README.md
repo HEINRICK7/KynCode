@@ -111,3 +111,7 @@ See [contribution guidelines](CONTRIBUTING.md), [security](SECURITY.md), [change
 ## License and provenance
 
 MIT. KynCode builds on [SophiaCode](https://github.com/DI3G0Amador/sophiaCode) by Diego Amador and contributors, using the verified upstream snapshot at [`2c07fa4`](https://github.com/DI3G0Amador/sophiaCode/tree/2c07fa4a3fb9840f59522611aec35eeee1f09adf). The original license and legacy commands are preserved. See [NOTICE](NOTICE.md) and [LICENSE](LICENSE) for attribution and compatibility.
+
+## Agent continuity
+
+See [GUIA_PARA_AGENTE.md](GUIA_PARA_AGENTE.md) (Portuguese) for the agent handoff guide, guardrails, verification baseline and the unimplemented Knowledge Engine / Obsidian proposal.

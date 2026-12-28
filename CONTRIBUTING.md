@@ -14,7 +14,7 @@ npm run build
 npm run verify
 ```
 
-Use `npm run test` for Vitest watch mode. `npm run verify` runs formatting, lint, typechecking, unit tests, build and all five CLI integration scenarios.
+Use `npm run test` for Vitest watch mode. `npm run verify` runs formatting, lint, typechecking, unit tests, build and all seven CLI integration scenarios.
 
 ## Design and tests
 

@@ -6,6 +6,8 @@
 - Updated architecture, contributor and security guidance; GitHub issue and PR templates.
 - Unified local/CI verification and complete preview packaging checks.
 - Original upstream MIT attribution and snapshot provenance documented.
+- Compatible dependency security updates resolving all 19 `npm audit` advisories (2 transitive production, 17 development) without breaking range changes.
+- Git history security review and documentation consistency fixes (`CONTRIBUTING*.md`, `README.md`, `docs/kyncode/orca.md`).
 
 ## [0.8.0] - 2026-12-28
 

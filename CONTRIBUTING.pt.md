@@ -14,7 +14,7 @@ npm run build
 npm run verify
 ```
 
-Use `npm run test` para testes em modo watch. `npm run verify` verifica formatação, lint, tipos, testes unitários, build e cinco cenários de integração da CLI.
+Use `npm run test` para testes em modo watch. `npm run verify` verifica formatação, lint, tipos, testes unitários, build e sete cenários de integração da CLI.
 
 ## Arquitetura e testes
 

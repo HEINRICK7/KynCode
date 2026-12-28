@@ -1,4 +1,4 @@
-# Integração com Orca: v0.6
+# Integração com Orca (v0.8)
 
 KynCode não substitui o Orca nem precisa de um fork dele. O Orca executa agentes em worktrees e mantém as convenções de memória/hooks de Claude Code e Codex. KynCode cria um bloco de instruções que essas ferramentas podem ler ao serem iniciadas.
 
