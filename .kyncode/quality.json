@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "gates": [
+    {"id": "architecture", "kind": "architecture", "sourceRoot": "src"},
+    {"id": "typecheck", "kind": "command", "program": "npm", "args": ["run", "typecheck"], "timeoutMs": 60000},
+    {"id": "lint", "kind": "command", "program": "npm", "args": ["run", "lint"], "timeoutMs": 60000},
+    {"id": "format", "kind": "command", "program": "npm", "args": ["run", "format:check"], "timeoutMs": 60000},
+    {"id": "tests", "kind": "command", "program": "npm", "args": ["run", "test:run"], "timeoutMs": 120000},
+    {"id": "build", "kind": "command", "program": "npm", "args": ["run", "build"], "timeoutMs": 120000},
+    {"id": "memory-e2e", "kind": "command", "program": "npm", "args": ["run", "test:memory:e2e"], "timeoutMs": 120000},
+    {"id": "quality-e2e", "kind": "command", "program": "npm", "args": ["run", "test:quality:e2e"], "timeoutMs": 120000}
+  ]
+}

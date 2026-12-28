@@ -14,7 +14,7 @@ function identity(kind: string, path: string): string {
     .digest('hex');
 }
 
-async function git(root: string, ...args: string[]): Promise<string> {
+export async function git(root: string, ...args: string[]): Promise<string> {
   // Prevent inherited Git routing variables from redirecting the explicit project.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))
@@ -44,6 +44,7 @@ export async function openMemoryWorkspace(
   root: string;
   scope: WorkspaceScope;
   repository: FileCheckpointRepository;
+  storage: { base: string; prefix: string[]; createBase: boolean };
 }> {
   const root = await realpath(path);
   if (!(await stat(root)).isDirectory()) throw new Error('Project must be a directory.');
@@ -78,6 +79,7 @@ export async function openMemoryWorkspace(
       root,
       scope,
       repository: new FileCheckpointRepository(common, ['kyncode', 'memory', 'v1', 'checkpoints']),
+      storage: { base: common, prefix: ['kyncode'], createBase: false },
     };
   }
   const configured = stateHome ?? process.env.XDG_STATE_HOME;
@@ -94,6 +96,7 @@ export async function openMemoryWorkspace(
   return {
     root,
     scope,
+    storage: { base, prefix: ['kyncode', 'projects', projectId], createBase: true },
     repository: new FileCheckpointRepository(
       base,
       ['kyncode', 'projects', projectId, 'memory', 'v1', 'checkpoints'],

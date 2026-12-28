@@ -110,4 +110,10 @@ describe('Task Validation and Closure Command', () => {
     expect(updatedSubtasks[0].done).toBe(true);
     expect(updatedSubtasks[1].done).toBe(true);
   });
+  it('does not close legacy tasks in a governed KynCode project', async () => {
+    const governed = path.join(testWorkspace, 'governed');
+    await fs.mkdir(path.join(governed, '.kyncode'), { recursive: true });
+    await fs.writeFile(path.join(governed, '.kyncode', 'governance.md'), 'Policy');
+    await expect(runValidateCommand(governed)).rejects.toThrow(/legacy validate is disabled/i);
+  });
 });

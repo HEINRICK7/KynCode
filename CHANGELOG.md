@@ -1,5 +1,13 @@
 # KynCode — Changelog
 
+## [0.3.0] - 2026-12-28
+
+- Spec Engine com critérios associados a gates, histórico e estados derivados.
+- Quality Engine real, plano revisável, execução com timeout e saída limitada, evidências e snapshots Git.
+- Gate AST para dependências internas JavaScript/TypeScript.
+- Conclusão bloqueada por ausência, falha ou obsolescência de evidência.
+- Anexo de qualidade no resume, guard do validate legado e E2E CLI.
+
 ## [0.2.0] - 2026-12-28
 
 - Adiciona Memory Engine local e handoff explícito por workflow.

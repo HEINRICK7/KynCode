@@ -1,6 +1,6 @@
 {
   "name": "kyncode",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "main": "dist/index.js",
   "type": "module",
   "bin": {
@@ -25,19 +25,21 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest tests/",
     "test:run": "vitest run tests/",
-    "test:memory:e2e": "node scripts/smoke-memory.mjs"
+    "test:memory:e2e": "node scripts/smoke-memory.mjs",
+    "test:quality:e2e": "node scripts/smoke-quality.mjs"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
-  "description": "Agent governance, context and local memory for Orca and coding agents",
+  "description": "Agent governance, specification, quality, context and local memory for Orca and coding agents",
   "dependencies": {
     "@clack/prompts": "^1.6.0",
     "@google/genai": "^2.9.0",
     "commander": "^15.0.0",
     "dotenv": "^17.4.2",
     "fast-glob": "^3.3.3",
-    "openai": "^6.44.0"
+    "openai": "^6.44.0",
+    "typescript": "^6.0.3"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
@@ -46,7 +48,6 @@
     "eslint": "^10.5.0",
     "prettier": "^3.8.4",
     "tsx": "^4.22.4",
-    "typescript": "^6.0.3",
     "vitest": "^4.1.9"
   },
   "private": true,

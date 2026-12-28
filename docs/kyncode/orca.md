@@ -21,6 +21,10 @@ Referências oficiais:
 
 Com a v0.2.0, dois worktrees do mesmo clone compartilham checkpoints no Git common dir. Use `kyn handoff --input resumo.json` no agente A, e `kyn resume <workflow>` no agente B. Consulte [contrato de memória](memory.md) para o JSON obrigatório e a seleção de cabeças divergentes. O resumo não transfere alterações de código; verifique o branch, HEAD e mudanças não commitadas antes de retomar.
 
+## Quality/Spec no worktree
+
+Na v0.3.0, defina critérios via `kyn spec create`, revise `kyn quality plan` e execute os gates somente após autorização explícita do plano. O `kyn spec finish` só aceita evidência aprovada atual no próprio worktree. O handoff pode recuperar o estado de qualidade com `kyn resume <workflow> --spec <id>`. Consulte [contrato](quality.md).
+
 ## O que falta
 
 - Validar pessoalmente uma sessão de cada agente no Orca real, incluindo worktrees já existentes.

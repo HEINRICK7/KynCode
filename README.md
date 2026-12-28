@@ -2,7 +2,7 @@
 
 Infraestrutura local-first de governança, contexto e continuidade para agentes de desenvolvimento. O Orca continua responsável por execução, terminais, worktrees e orquestração; KynCode oferece instruções e contexto consistentes para os agentes.
 
-**Status:** versão de desenvolvimento (0.2.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização. A memória local é persistente e compartilhada entre worktrees do mesmo clone Git; não sincroniza clones remotos.
+**Status:** versão de desenvolvimento (0.3.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização. A memória local é persistente e compartilhada entre worktrees do mesmo clone Git; não sincroniza clones remotos.
 
 ## Instalação local
 
@@ -51,6 +51,21 @@ kyn resume pix-monitor
 
 Use um resumo estruturado conforme o [contrato de memória](docs/kyncode/memory.md), com objetivo, decisões, progresso, arquivos, checks relatados, bloqueios e próxima ação. Em um workflow existente, informe o UUID do checkpoint pai. A recuperação não executa comandos nem integra alterações Git. Se houver cabeças divergentes, escolha explicitamente com `--checkpoint <uuid>`. Rode `kyn setup` após atualizar da v0.1.0 para renovar somente os blocos gerenciados nos arquivos de instruções.
 
+## Especificações e Quality Gates
+
+Na raiz de um worktree Git, configure `.kyncode/quality.json` conforme os scripts reais do projeto e crie uma spec com critérios associados a gates.
+
+```bash
+kyn spec create --input spec.json
+kyn quality plan UUID_DA_SPEC
+kyn quality run UUID_DA_SPEC --approve DIGEST_REVISADO
+kyn spec status UUID_DA_SPEC
+kyn spec finish UUID_DA_SPEC --run UUID_DO_RUN
+kyn resume pix-monitor --spec UUID_DA_SPEC
+```
+
+O plano não executa comandos; o digest é uma confirmação do conteúdo revisado, não autenticação humana. Todos os gates configurados são obrigatórios e o resultado é persistido. A aprovação vale para o snapshot/worktree atuais, não para alterações futuras. O runner não é sandbox. Consulte o [contrato completo](docs/kyncode/quality.md), exemplos e limites. O comando legado `validate` fica desabilitado em projetos com governança KynCode; os demais fluxos originais continuam disponíveis.
+
 ## Compatibilidade e créditos
 
 Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.com/DI3G0Amador/sophiaCode), commit [2c07fa4](https://github.com/DI3G0Amador/sophiaCode/tree/2c07fa4a3fb9840f59522611aec35eeee1f09adf), sob licença MIT. Mantemos a licença e os comandos originais: `init`, `mvp`, `task`, `dev`, `skill`, `bridge`, `validate`, `jira`, `jira-mcp`, `chat`. O armazenamento `sophiAgents/` e configurações legadas não foram migrados. Esses fluxos podem exigir modelo, chaves e confirmação; consulte a [documentação original](https://github.com/DI3G0Amador/sophiaCode/blob/2c07fa4a3fb9840f59522611aec35eeee1f09adf/README.pt.md).
@@ -62,6 +77,7 @@ npm run build
 npm run typecheck
 npm run test:run
 npm run test:memory:e2e
+npm run test:quality:e2e
 npm run lint
 npm run format:check
 ```

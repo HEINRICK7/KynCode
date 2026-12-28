@@ -4,6 +4,8 @@ import path from 'path';
 import { exec } from 'child_process';
 import { promisify } from 'util';
 import { t } from '../core/i18n.js';
+import { NodeProjectFiles } from '../infrastructure/governance/node-project-files.js';
+import { policyPath } from '../application/governance/workspace.js';
 
 const execAsync = promisify(exec);
 import {
@@ -13,7 +15,16 @@ import {
   writeTaskSubtasks,
 } from '../core/fs/writer.js';
 
+export async function assertLegacyValidationAllowed(basePath: string): Promise<void> {
+  if ((await new NodeProjectFiles(basePath).read(policyPath)) !== undefined) {
+    throw new Error(
+      'Legacy validate is disabled for KynCode-governed projects; use kyn spec finish with verified quality evidence.'
+    );
+  }
+}
+
 export async function runValidateCommand(basePath: string): Promise<void> {
+  await assertLegacyValidationAllowed(basePath);
   // 1. Verify context initialization
   const initialized = await checkConfigExist(basePath);
   if (!initialized) {

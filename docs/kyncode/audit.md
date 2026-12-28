@@ -37,3 +37,11 @@ Base verificada: DI3G0Amador/sophiaCode, main, 2c07fa4a3fb9840f59522611aec35eeee
 - Vitest: 46 testes em 12 arquivos (12 novos testes de memória desde a v0.1.0).
 - Smoke CLI: dois Git worktrees reais, processos separados, criação e leitura de checkpoints, próxima ação preservada, continuidade por parentId, divergência exige UUID explícito, falha de orçamento, rejeição de padrão evidente de credencial e Git status limpo.
 - Não foi executado um agente LLM real dentro do Orca. A verificação automatizada demonstra a persistência e transferência do resumo, não uma garantia de comportamento do modelo.
+
+## Validação v0.3.0 — especificações e qualidade
+
+- Vitest: 59 testes em 14 arquivos; 13 verificações adicionais desde a v0.2.0.
+- Build, typecheck, lint e format check aprovados. E2E da memória preservada.
+- E2E Quality/Spec: processo com exit 7 impede finish; importação domain → application bloqueada; correção aprova; alteração posterior torna evidência stale; mutação de fonte durante gate, aprovação de outro worktree e plano obsoleto recusados; resume inclui recibo e status de qualidade.
+- Tests reais de timeout, limite de saída, ambiente mínimo, symlinks e fingerprint do índice/arquivos; validate legado guardado em projeto governado.
+- A CLI e a infraestrutura local foram validadas com Node.js 24 e Git em Linux. A integração com Orca/LLM real, migração automática de tasks legadas e uma sandbox de execução ainda não fazem parte desta versão. O digest de plano não autentica autorização humana.

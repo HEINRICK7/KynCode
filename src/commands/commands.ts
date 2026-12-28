@@ -1,13 +1,14 @@
 import { Command } from 'commander';
 import { registerGovernanceCommands } from '../presentation/governance/commands.js';
 import { registerMemoryCommands } from '../presentation/memory/commands.js';
+import { registerQualityCommands } from '../presentation/quality/commands.js';
 import { runInitFlow } from '../core/orchestrator.js';
 import { runMvpCommand } from './mvp.js';
 import { runTaskCommand } from './task.js';
 import { runDevCommand } from './dev.js';
 import { runSkillCommand } from './skill.js';
 import { runBridgeCommand } from './bridge.js';
-import { runValidateCommand } from './validate.js';
+import { assertLegacyValidationAllowed, runValidateCommand } from './validate.js';
 import { runJiraConfigFlow } from './jira.js';
 import { ensureLanguageResolved } from '../core/i18n.js';
 
@@ -19,11 +20,12 @@ export function setupCommands(): Command {
 
   program
     .name('kyn')
-    .description('KynCode CLI - Agent governance, context and local memory')
-    .version('0.2.0');
+    .description('KynCode CLI - Agent governance, memory, specs and quality')
+    .version('0.3.0');
 
   registerGovernanceCommands(program);
   registerMemoryCommands(program);
+  registerQualityCommands(program);
 
   // Command: init
   program
@@ -135,10 +137,11 @@ export function setupCommands(): Command {
   // Command: validate
   program
     .command('validate')
-    .description('Validate and close tasks with Jira integration')
+    .description('Legacy validation (only non-KynCode-governed projects)')
     .action(async () => {
       try {
         const basePath = process.cwd();
+        await assertLegacyValidationAllowed(basePath);
         await ensureLanguageResolved();
         await runValidateCommand(basePath);
       } catch (error) {

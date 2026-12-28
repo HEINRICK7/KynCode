@@ -13,7 +13,7 @@ Criar um núcleo local-first e independente de fornecedor para que agentes inici
 - [ ] Fork remoto com histórico preservado.
 - [ ] Teste no Orca do Henrique, em dois agentes e dois worktrees.
 
-## Agora: fase 2 — Memória e handoff
+## Fase 2 — Memória e handoff
 
 Persistir checkpoint versionado por workflow (objetivo, decisões, arquivos alterados, testes, bloqueios, próxima ação), com identidade de projeto e worktree. Começar com arquivo por sessão e leitura determinística. Não compartilhar estado mutável por symlink global. Aprendizados só viram políticas após revisão humana. Não incluir credenciais, conteúdo bruto de sessões ou informação de outros projetos por padrão.
 
@@ -29,10 +29,22 @@ Critério: agente B recebe checkpoint de A e retoma uma tarefa sem repetir a dec
 
 Ver [contrato de memória](memory.md).
 
-## Fase 3 — Quality e Spec engines
+## Agora: fase 3 — Quality e Spec engines
 Reaproveitar os modelos de MVP/task existentes. Especificar critérios mensuráveis, estados e transições; implementar gates configurados explicitamente com exit code, timeout e evidências. Fechamento requer todos os gates obrigatórios e tarefas verificadas; nunca marcar tudo done apenas pela solicitação do agente. Não executar comandos extraídos de documentos de contexto.
 
 Critério: teste obrigatório falhou → tarefa não pode finalizar; correção → revalidação → sucesso; evidências persistidas.
+
+- [x] Specs imutáveis, critérios e associação explícita a gates.
+- [x] Configuração explícita e plano revisável com digest de aprovação.
+- [x] Execução de processos, timeout, limite de saída e evidência real sem logs brutos.
+- [x] Gate de arquitetura AST TypeScript/JavaScript para domain/application.
+- [x] Recibos de run e conclusão associados ao worktree, configuração, spec e snapshot.
+- [x] Bloqueio de resultados falhos/antigos e invalidação após mudança.
+- [x] Integração opcional com resume, guard do validate legado e E2E.
+- [ ] Testar dentro do Orca real, validar gates específicos de cada stack e migrar MVPs/tasks legados.
+- [ ] Autorização autenticada e execução isolada permanecem fora desta fase.
+
+Ver [contrato Quality/Spec](quality.md).
 
 ## Fase 4 — Context engine e adaptadores
 Seleção por tarefa, proveniência, orçamento em tokens mediante tokenizer opcional, políticas globais vs locais, descoberta de contexto com índice local. Instruções universalmente portáveis; adapters Codex, Claude, OpenCode e Orca via contratos pequenos e somente quando houver variação real.

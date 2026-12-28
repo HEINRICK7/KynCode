@@ -1,27 +1,10 @@
 import type { Command } from 'commander';
-import { createReadStream } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { MemoryService } from '../../application/memory/service.js';
-import { maxRecordBytes } from '../../domain/memory/checkpoint.js';
 import { openMemoryWorkspace } from '../../infrastructure/memory/workspace.js';
 import { NodeProjectFiles } from '../../infrastructure/governance/node-project-files.js';
-
-async function readInput(input: string): Promise<unknown> {
-  const stream = input === '-' ? process.stdin : createReadStream(input);
-  const chunks: Buffer[] = [];
-  let bytes = 0;
-  for await (const chunk of stream) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-    bytes += buffer.length;
-    if (bytes > maxRecordBytes) throw new Error('Checkpoint input exceeds size limit.');
-    chunks.push(buffer);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  } catch {
-    throw new Error('Checkpoint input must contain valid JSON.');
-  }
-}
+import { connectQuality } from '../../infrastructure/quality/workspace.js';
+import { readJsonInput } from '../shared/json-input.js';
 
 async function connect(project: string) {
   const workspace = await openMemoryWorkspace(project);
@@ -48,7 +31,7 @@ export function registerMemoryCommands(program: Command): void {
       .option('--project <path>', 'Project/worktree root directory', process.cwd())
       .action(async ({ input, project }) => {
         const { memory } = await connect(project);
-        const checkpoint = await memory.save(await readInput(input), command === 'handoff');
+        const checkpoint = await memory.save(await readJsonInput(input), command === 'handoff');
         output({
           id: checkpoint.id,
           workflow: checkpoint.workflow,
@@ -96,16 +79,59 @@ export function registerMemoryCommands(program: Command): void {
       'Produce a JSON resume packet with governance, context and an explicitly scoped checkpoint'
     )
     .option('--checkpoint <id>', 'Select a specific checkpoint (required for divergent heads)')
+    .option('--spec <id>', 'Attach current verified quality state for this workflow (Git only)')
     .option('--max-chars <count>', 'Maximum combined checkpoint and document characters', '24000')
     .option('--project <path>', 'Project/worktree root directory', process.cwd())
-    .action(async (workflow, { checkpoint, maxChars, project }) => {
+    .action(async (workflow, { checkpoint, spec, maxChars, project }) => {
       const { workspace, memory } = await connect(project);
+      const budget = Number(maxChars);
+      if (!Number.isSafeInteger(budget) || budget < 1 || budget > 1000000)
+        throw new Error('Invalid resume budget.');
+      let quality;
+      if (spec !== undefined) {
+        const status = await (await connectQuality(project)).status(spec);
+        if (status.spec.workflow !== workflow)
+          throw new Error('Specification belongs to a different workflow.');
+        quality = {
+          specId: status.spec.id,
+          state: status.state,
+          runId: status.run?.id ?? null,
+          completionId: status.completion?.id ?? null,
+          criteria: status.spec.criteria.map((c) => ({
+            id: c.id,
+            description: c.description,
+            gates: c.gates,
+          })),
+          results:
+            status.run?.results.map((r) => ({
+              gateId: r.gateId,
+              status: r.status,
+              exitCode: r.exitCode,
+            })) ?? [],
+        };
+      }
+      const qualityChars = quality === undefined ? 0 : JSON.stringify(quality).length;
+      if (qualityChars >= budget)
+        throw new Error('Resume budget cannot fit the complete quality attachment.');
       const packet = await memory.resume(
         workflow,
         new NodeProjectFiles(workspace.root),
-        Number(maxChars),
+        budget - qualityChars,
         checkpoint
       );
-      output(packet);
+      output(
+        quality === undefined
+          ? packet
+          : {
+              ...packet,
+              quality,
+              budget: {
+                ...packet.budget,
+                maxChars: budget,
+                usedChars: packet.budget.usedChars + qualityChars,
+                qualityChars,
+              },
+            }
+      );
     });
 }

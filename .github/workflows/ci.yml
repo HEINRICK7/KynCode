@@ -40,3 +40,6 @@ jobs:
 
       - name: Test cross-worktree memory (CLI)
         run: npm run test:memory:e2e
+
+      - name: Test Spec and Quality Engine (CLI)
+        run: npm run test:quality:e2e
