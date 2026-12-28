@@ -8,6 +8,7 @@
 - Original upstream MIT attribution and snapshot provenance documented.
 - Compatible dependency security updates resolving all 19 `npm audit` advisories (2 transitive production, 17 development) without breaking range changes.
 - Git history security review and documentation consistency fixes (`CONTRIBUTING*.md`, `README.md`, `docs/kyncode/orca.md`).
+- Added `docs/kyncode/control.md` and `docs/kyncode/runtime.md` to `.kyncode/context.json`, fixed stale link/reference in `docs/prompt-guidelines.md` and `config/docs-config.json`, marked publication item in `docs/kyncode/roadmap.md`, and integrated both histories into `main` via controlled merge (no force push).
 
 ## [0.8.0] - 2026-12-28
 

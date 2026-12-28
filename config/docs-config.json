@@ -1,5 +1,5 @@
 {
-  "project": "SophiaCode CLI",
+  "project": "KynCode (legacy SophiaCode CLI compatibility)",
   "docsDir": "./docs",
   "sophiAgentsDir": "./sophiAgents",
   "supportedProviders": ["gemini", "openai", "ollama"],

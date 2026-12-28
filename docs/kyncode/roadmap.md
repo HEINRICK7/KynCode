@@ -10,7 +10,7 @@ Criar um núcleo local-first e independente de fornecedor para que agentes inici
 - [x] Bridges não destrutivas com AGENTS.md e CLAUDE.md.
 - [x] Contexto de política e arquitetura legada com orçamento e omissões explícitas.
 - [x] Doctor automatizável e testes de comportamento.
-- [ ] Publicação do repositório KynCode e histórico local (import do snapshot upstream).
+- [x] Publicação do repositório KynCode e histórico local (import do snapshot upstream).
 - [ ] Teste no Orca do Henrique, em dois agentes e dois worktrees.
 
 ## Fase 2 — Memória e handoff

@@ -1,12 +1,14 @@
 # Prompt Guidelines for AI Models 🤖
 
+> Nota de compatibilidade: este documento descreve os prompts legados do **SophiaCode CLI**, preservados no KynCode para compatibilidade com os comandos herdados.
+
 Este documento detalha como os prompts da inteligência artificial são estruturados e mantidos no **SophiaCode CLI** para garantir que as IAs gerem documentações úteis e sigam contratos rígidos de resposta.
 
 ---
 
 ## 🏗️ Lógica do System Prompt
 
-O `SYSTEM_PROMPT` (localizado em [prompts.ts](file:///c:/Projetos/sophiaCode/src/core/ai/prompts.ts)) define a personalidade e as regras básicas de comportamento da IA. Ele instrui o modelo a agir como o **SophiaCode AI Workspace Architect**.
+O `SYSTEM_PROMPT` (localizado em [prompts.ts](../src/core/ai/prompts.ts)) define a personalidade e as regras básicas de comportamento da IA. Ele instrui o modelo a agir como o **SophiaCode AI Workspace Architect**.
 
 ### Diretrizes de Comportamento
 1. **Foco Prático**: O modelo deve ser pragmático e direto.

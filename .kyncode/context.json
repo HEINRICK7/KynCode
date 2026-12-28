@@ -9,6 +9,8 @@
     "docs/kyncode/context.md",
     "docs/kyncode/harness.md",
     "docs/kyncode/learning.md",
-    "docs/kyncode/registry.md"
+    "docs/kyncode/registry.md",
+    "docs/kyncode/control.md",
+    "docs/kyncode/runtime.md"
   ]
 }
