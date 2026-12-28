@@ -59,18 +59,44 @@ export function registerLearningCommands(program: Command) {
 
   const reviewer = learning
     .command('reviewer')
-    .description('Manage registered human reviewer Ed25519 public keys (never private keys)');
+    .description(
+      'Manage human reviewer Ed25519 keys authorized by the shared project trust authority'
+    );
   reviewer
-    .command('add')
-    .description('Register an immutable human reviewer identity and Ed25519 SPKI public key')
+    .command('challenge')
+    .description('Generate the project trust authority enrollment challenge (no trailing newline)')
     .requiredOption('--reviewer <label>', 'Independent human reviewer label (no agent IDs)')
     .requiredOption('--public-key <file>', 'External reviewer Ed25519 public PEM file')
+    .option('--json', 'Emit structured enrollment challenge metadata as JSON')
     .option('--project <path>', 'Git worktree root', process.cwd())
-    .action(async ({ reviewer, publicKey, project }) =>
+    .action(async ({ reviewer, publicKey, json, project }) => {
+      const result = await (
+        await connectLearning(project)
+      ).reviewerEnrollmentChallenge({ reviewer, publicKey: await reviewerPublicKey(publicKey) });
+      if (json) output(result);
+      else process.stdout.write(result.challenge);
+    });
+  reviewer
+    .command('add')
+    .description(
+      'Register an immutable human reviewer key signed by the shared project trust authority'
+    )
+    .requiredOption('--reviewer <label>', 'Independent human reviewer label (no agent IDs)')
+    .requiredOption('--public-key <file>', 'External reviewer Ed25519 public PEM file')
+    .requiredOption(
+      '--authority-signature <file>',
+      'Detached 64-byte Ed25519 signature from the project trust authority'
+    )
+    .option('--project <path>', 'Git worktree root', process.cwd())
+    .action(async ({ reviewer, publicKey, authoritySignature, project }) =>
       output(
         await (
           await connectLearning(project)
-        ).registerReviewer({ reviewer, publicKey: await reviewerPublicKey(publicKey) })
+        ).registerReviewer({
+          reviewer,
+          publicKey: await reviewerPublicKey(publicKey),
+          authoritySignature: await readEd25519Signature(authoritySignature),
+        })
       )
     );
   reviewer

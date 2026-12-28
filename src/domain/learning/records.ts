@@ -1,3 +1,4 @@
+import { ed25519PublicKey, ed25519Signature } from '../knowledge/model.js';
 import { validateId } from '../memory/checkpoint.js';
 import {
   exactObject,
@@ -7,6 +8,20 @@ import {
   label,
   shortText,
 } from '../shared/record-validation.js';
+
+export { ed25519PublicKey, ed25519Signature };
+
+export function assertLearningHumanReviewer(reviewer: string): string {
+  const validated = label(reviewer, 128);
+  if (
+    /^(?:agent:|bot:|ai:|llm:|assistant(?:$|[:._-])|codex(?:$|[:._-])|claude(?:$|[:._-])|opencode(?:$|[:._-])|orca(?:$|[:._-])|antigravity(?:$|[:._-])|gemini(?:$|[:._-])|gpt(?:$|[:._-])|copilot(?:$|[:._-])|cursor(?:$|[:._-]))/i.test(
+      validated
+    )
+  ) {
+    throw new Error('Self-approval forbidden: agent identities cannot review learning proposals.');
+  }
+  return validated;
+}
 
 export interface UsageDraft {
   harnessId: string;
@@ -26,37 +41,31 @@ export interface UsageRecord extends UsageDraft {
   recordedAt: string;
 }
 
-export function ed25519PublicKey(value: unknown): string {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]{59}=$/.test(value))
-    throw new Error('Invalid Ed25519 public key encoding.');
-  return value;
-}
-
-export function ed25519Signature(value: unknown): string {
-  if (typeof value !== 'string' || !/^[A-Za-z0-9+/]{86}==$/.test(value))
-    throw new Error('Invalid Ed25519 signature encoding.');
-  return value;
-}
-
-export function assertLearningHumanReviewer(reviewer: string): string {
-  const validated = label(reviewer, 128);
-  if (
-    /^(?:agent:|bot:|ai:|llm:|assistant(?:$|[:._-])|codex(?:$|[:._-])|claude(?:$|[:._-])|opencode(?:$|[:._-])|orca(?:$|[:._-])|antigravity(?:$|[:._-])|gemini(?:$|[:._-])|gpt(?:$|[:._-])|copilot(?:$|[:._-])|cursor(?:$|[:._-]))/i.test(
-      validated
-    )
-  ) {
-    throw new Error('Self-approval forbidden: agent identities cannot review learning proposals.');
-  }
-  return validated;
+export function learningReviewerEnrollmentPayload(input: {
+  projectId: string;
+  authorityPublicKey: string;
+  reviewer: string;
+  publicKey: string;
+}) {
+  return [
+    'kyncode:learning-reviewer-enrollment:v1',
+    input.projectId,
+    input.authorityPublicKey,
+    input.reviewer,
+    input.publicKey,
+  ] as const;
 }
 
 export interface LearningReviewerBinding {
-  schemaVersion: 1;
+  schemaVersion: 2;
   id: string;
   projectId: string;
   reviewer: string;
   publicKey: string;
   keyFingerprint: string;
+  authorityPublicKey: string;
+  enrollmentChallenge: string;
+  enrollmentSignature: string;
   registeredAt: string;
 }
 
@@ -68,16 +77,22 @@ export function validateLearningReviewerBinding(input: unknown): LearningReviewe
     'reviewer',
     'publicKey',
     'keyFingerprint',
+    'authorityPublicKey',
+    'enrollmentChallenge',
+    'enrollmentSignature',
     'registeredAt',
   ]);
-  if (v.schemaVersion !== 1) throw new Error('Invalid learning reviewer binding schema.');
+  if (v.schemaVersion !== 2) throw new Error('Invalid learning reviewer binding schema.');
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     id: validateId(v.id),
     projectId: digest(v.projectId),
     reviewer: assertLearningHumanReviewer(String(v.reviewer)),
     publicKey: ed25519PublicKey(v.publicKey),
     keyFingerprint: digest(v.keyFingerprint),
+    authorityPublicKey: ed25519PublicKey(v.authorityPublicKey),
+    enrollmentChallenge: digest(v.enrollmentChallenge),
+    enrollmentSignature: ed25519Signature(v.enrollmentSignature),
     registeredAt: instant(v.registeredAt),
   };
 }

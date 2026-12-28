@@ -54,16 +54,28 @@ try{
   assert.equal(report.usage.budgets.tokens.status,'unknown_incomplete');
   assert.equal(report.usage.budgets.costMicrosUsd.status,'reported_exceeded');
   assert.ok(!JSON.stringify(report).includes('PRIVATE_'));
+  const authority=generateKeyPairSync('ed25519');
+  const rogueAuthority=generateKeyPairSync('ed25519');
   const reviewer=generateKeyPairSync('ed25519');
   const attacker=generateKeyPairSync('ed25519');
+  const authPubFile=join(root,'trust-authority.pub.pem');
+  const authSigFile=join(root,'learning-enroll.sig');
   const pubFile=join(root,'learning-reviewer.pub.pem');
   const privFile=join(root,'learning-reviewer.priv.pem');
   const sigFile=join(root,'learning-review.sig');
+  writeFileSync(authPubFile,authority.publicKey.export({format:'pem',type:'spki'}));
   writeFileSync(pubFile,reviewer.publicKey.export({format:'pem',type:'spki'}));
   writeFileSync(privFile,reviewer.privateKey.export({format:'pem',type:'pkcs8'}));
-  assert.match(kyn(project,['learning','reviewer','add','--reviewer','human:reviewer-a','--public-key',privFile],undefined,1).stderr,/public PEM/i);
-  assert.match(kyn(project,['learning','reviewer','add','--reviewer','agent:codex','--public-key',pubFile],undefined,1).stderr,/agent|self-approval/i);
-  json(project,['learning','reviewer','add','--reviewer','human:reviewer-a','--public-key',pubFile]);
+  // Cannot enroll before shared project trust authority is configured.
+  assert.match(kyn(project,['learning','reviewer','challenge','--reviewer','human:reviewer-a','--public-key',pubFile],undefined,1).stderr,/trust authority is not configured/i);
+  json(project,['knowledge','authority','init','--public-key',authPubFile,'--write-policy']);
+  assert.match(kyn(project,['learning','reviewer','challenge','--reviewer','human:reviewer-a','--public-key',privFile],undefined,1).stderr,/public PEM/i);
+  assert.match(kyn(project,['learning','reviewer','challenge','--reviewer','agent:codex','--public-key',pubFile],undefined,1).stderr,/agent|self-approval/i);
+  const enrollCh=json(project,['learning','reviewer','challenge','--reviewer','human:reviewer-a','--public-key',pubFile,'--json']);
+  writeFileSync(authSigFile,sign(null,Buffer.from(enrollCh.challenge,'utf8'),rogueAuthority.privateKey));
+  assert.match(kyn(project,['learning','reviewer','add','--reviewer','human:reviewer-a','--public-key',pubFile,'--authority-signature',authSigFile],undefined,1).stderr,/invalid project trust authority/i);
+  writeFileSync(authSigFile,sign(null,Buffer.from(enrollCh.challenge,'utf8'),authority.privateKey));
+  json(project,['learning','reviewer','add','--reviewer','human:reviewer-a','--public-key',pubFile,'--authority-signature',authSigFile]);
   assert.equal(json(project,['learning','reviewer','list']).length,1);
   const proposals=json(project,['learning','proposals','--workflow','pix']);
   assert.equal(proposals.length,1);
@@ -82,7 +94,7 @@ try{
   assert.equal(json(worker,['learning','proposals'])[0].disposition,'accept');
   // Tampering review note on disk fails closed.
   const commonDir=resolve(project,git('rev-parse','--git-common-dir'));
-  const reviewFile=join(commonDir,'kyncode','learning','v1','reviews',`${reviewed.id}.json`);
+  const reviewFile=join(commonDir,'kyncode','learning','v2','reviews',`${reviewed.id}.json`);
   const reviewOrig=readFileSync(reviewFile,'utf8');
   writeFileSync(reviewFile,JSON.stringify({...JSON.parse(reviewOrig),note:'tampered'})+'\n',{mode:0o600});
   assert.match(kyn(project,['learning','reviews'],undefined,1).stderr,/tampered|challenge|signature/i);

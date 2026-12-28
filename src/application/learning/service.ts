@@ -1,9 +1,15 @@
 import { analyze, suggestions } from '../../domain/learning/analytics.js';
 import {
+  validateKnowledgeTrustAuthority,
+  validateKnowledgeTrustPolicy,
+  type KnowledgeTrustAuthority,
+} from '../../domain/knowledge/model.js';
+import {
   assertLearningHumanReviewer,
   ed25519PublicKey,
   ed25519Signature,
   learningReviewChallengePayload,
+  learningReviewerEnrollmentPayload,
   validateLearningReviewerBinding,
   validateReview,
   validateUsage,
@@ -14,6 +20,7 @@ import {
 } from '../../domain/learning/records.js';
 import { replay } from '../../domain/harness/model.js';
 import { digest, instant, shortText } from '../../domain/shared/record-validation.js';
+import type { KnowledgeAuthorityStore } from '../knowledge/service.js';
 import type { QualityScope, RecordStore, QualityService } from '../quality/service.js';
 import type { HarnessService } from '../harness/service.js';
 import type { SignatureVerifier } from '../runtime/service.js';
@@ -34,8 +41,74 @@ export class LearningService {
     private readonly slotId: (namespace: string, key: unknown) => string,
     private readonly now: () => string,
     private readonly reviewers: RecordStore<LearningReviewerBinding>,
-    private readonly signatures: SignatureVerifier
+    private readonly signatures: SignatureVerifier,
+    private readonly authorityStore: KnowledgeAuthorityStore
   ) {}
+  private async resolveAuthority(required: boolean): Promise<KnowledgeTrustAuthority | null> {
+    const [localRaw, repoPinRaw] = await Promise.all([
+      this.authorityStore.load(),
+      this.authorityStore.loadRepoPin(),
+    ]);
+    const local = localRaw ? validateKnowledgeTrustAuthority(localRaw) : null;
+    const repoPin = repoPinRaw ? validateKnowledgeTrustPolicy(repoPinRaw) : null;
+    if (local) {
+      if (local.projectId !== this.scope.projectId) {
+        throw new Error('Project trust authority belongs to a different project.');
+      }
+      const expectedFingerprint = this.hash(['ed25519-spki', local.authorityPublicKey]);
+      if (local.authorityFingerprint !== expectedFingerprint) {
+        throw new Error('Tampered project trust authority fingerprint detected.');
+      }
+    }
+    if (local && repoPin && local.authorityPublicKey !== repoPin.authorityPublicKey) {
+      throw new Error(
+        'Project trust authority mismatch between local authority.json and .kyncode/knowledge-trust.json.'
+      );
+    }
+    if (!local && repoPin) {
+      return validateKnowledgeTrustAuthority({
+        schemaVersion: 1,
+        projectId: this.scope.projectId,
+        authorityPublicKey: repoPin.authorityPublicKey,
+        authorityFingerprint: this.hash(['ed25519-spki', repoPin.authorityPublicKey]),
+        configuredAt: '1970-01-01T00:00:00.000Z',
+      });
+    }
+    if (!local && required) {
+      throw new Error(
+        'Project trust authority is not configured; run kyn knowledge authority init.'
+      );
+    }
+    return local;
+  }
+  async reviewerEnrollmentChallenge(input: { reviewer: string; publicKey: string }) {
+    const authority = await this.resolveAuthority(true);
+    if (!authority) {
+      throw new Error(
+        'Project trust authority is not configured; run kyn knowledge authority init.'
+      );
+    }
+    const reviewer = assertLearningHumanReviewer(input.reviewer);
+    const publicKey = ed25519PublicKey(input.publicKey);
+    const challenge = this.hash(
+      learningReviewerEnrollmentPayload({
+        projectId: this.scope.projectId,
+        authorityPublicKey: authority.authorityPublicKey,
+        reviewer,
+        publicKey,
+      })
+    );
+    return {
+      schemaVersion: 1 as const,
+      projectId: this.scope.projectId,
+      authorityPublicKey: authority.authorityPublicKey,
+      authorityFingerprint: authority.authorityFingerprint,
+      reviewer,
+      publicKey,
+      keyFingerprint: this.hash(['ed25519-spki', publicKey]),
+      challenge,
+    };
+  }
   private async usageRecords() {
     const records = (await this.usage.list()).map(validateUsage);
     const ids = new Set<string>(),
@@ -55,7 +128,14 @@ export class LearningService {
     return records;
   }
   async listReviewers(): Promise<LearningReviewerBinding[]> {
+    const authority = await this.resolveAuthority(false);
     const records = (await this.reviewers.list()).map(validateLearningReviewerBinding);
+    if (records.length === 0) return [];
+    if (!authority) {
+      throw new Error(
+        'Project trust authority is required to verify registered learning reviewers; run kyn knowledge authority init.'
+      );
+    }
     for (const binding of records) {
       const expectedId = this.slotId('learning-reviewer', [
         binding.projectId,
@@ -69,19 +149,77 @@ export class LearningService {
       ) {
         throw new Error('Tampered learning reviewer binding detected.');
       }
+      if (binding.authorityPublicKey !== authority.authorityPublicKey) {
+        throw new Error(
+          'Learning reviewer was not enrolled by the configured project trust authority.'
+        );
+      }
+      const expectedChallenge = this.hash(
+        learningReviewerEnrollmentPayload({
+          projectId: binding.projectId,
+          authorityPublicKey: binding.authorityPublicKey,
+          reviewer: binding.reviewer,
+          publicKey: binding.publicKey,
+        })
+      );
+      if (
+        binding.enrollmentChallenge !== expectedChallenge ||
+        !this.signatures.verify(
+          authority.authorityPublicKey,
+          expectedChallenge,
+          binding.enrollmentSignature
+        )
+      ) {
+        throw new Error(
+          'Invalid or tampered project trust authority signature on learning reviewer enrollment.'
+        );
+      }
     }
     return records.sort((a, b) => a.reviewer.localeCompare(b.reviewer));
   }
-  async registerReviewer(input: { reviewer: string; publicKey: string }) {
+  async registerReviewer(input: {
+    reviewer: string;
+    publicKey: string;
+    authoritySignature: string;
+  }) {
+    const authority = await this.resolveAuthority(true);
+    if (!authority) {
+      throw new Error(
+        'Project trust authority is not configured; run kyn knowledge authority init.'
+      );
+    }
     const reviewer = assertLearningHumanReviewer(input.reviewer);
     const publicKey = ed25519PublicKey(input.publicKey);
+    const enrollmentSignature = ed25519Signature(input.authoritySignature);
+    const enrollmentChallenge = this.hash(
+      learningReviewerEnrollmentPayload({
+        projectId: this.scope.projectId,
+        authorityPublicKey: authority.authorityPublicKey,
+        reviewer,
+        publicKey,
+      })
+    );
+    if (
+      !this.signatures.verify(
+        authority.authorityPublicKey,
+        enrollmentChallenge,
+        enrollmentSignature
+      )
+    ) {
+      throw new Error(
+        'Invalid project trust authority Ed25519 signature for learning reviewer enrollment (unauthorized key registration).'
+      );
+    }
     const binding = validateLearningReviewerBinding({
-      schemaVersion: 1,
+      schemaVersion: 2,
       id: this.slotId('learning-reviewer', [this.scope.projectId, reviewer.toLowerCase()]),
       projectId: this.scope.projectId,
       reviewer,
       publicKey,
       keyFingerprint: this.hash(['ed25519-spki', publicKey]),
+      authorityPublicKey: authority.authorityPublicKey,
+      enrollmentChallenge,
+      enrollmentSignature,
       registeredAt: this.now(),
     });
     try {
