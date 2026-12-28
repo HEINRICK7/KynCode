@@ -1,5 +1,12 @@
 # KynCode — Changelog
 
+## [0.5.0] - 2026-12-28
+
+- Agent Harness: tentativas limitadas, prazo lógico, pausa/falha/retomada/cancelamento, histórico e proteção contra corrida.
+- Contexto da execução, checkpoint e spec; conclusão vinculada a qualidade atual, com diagnóstico de evidência obsoleta.
+- Probe e observação read-only da sessão Orca via CLI documentada, sem iniciar ou parar processos.
+- E2E Git/worktrees, subprocessos de qualidade e fixture do Orca.
+
 ## [0.4.0] - 2026-12-28
 
 - Context Engine local: manifesto explícito, ranking BM25, passagens com linhas e SHA-256.

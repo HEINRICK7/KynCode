@@ -46,3 +46,6 @@ jobs:
 
       - name: Test selective context (CLI)
         run: npm run test:context:e2e
+
+      - name: Test Agent Harness (CLI)
+        run: npm run test:harness:e2e

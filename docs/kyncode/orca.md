@@ -1,4 +1,4 @@
-# Integração com Orca: v0.4
+# Integração com Orca: v0.5
 
 KynCode não substitui o Orca nem precisa de um fork dele. O Orca executa agentes em worktrees e mantém as convenções de memória/hooks de Claude Code e Codex. KynCode cria um bloco de instruções que essas ferramentas podem ler ao serem iniciadas.
 
@@ -29,12 +29,16 @@ Na v0.3.0, defina critérios via `kyn spec create`, revise `kyn quality plan` e 
 
 Na v0.4, revise `.kyncode/context.json` e execute `kyn index` para inspecionar o corpus. Para uma tarefa nova, `kyn prepare --task "descrição" --agent orca --max-tokens 4000` gera o prompt com política e passagens relevantes. Use o perfil do agente em execução se preferir. O resultado pode ser inserido manualmente no agente ou consumido via campo prompt do JSON. Um checkpoint e uma spec explícitos podem ser anexados. Não existe hook de injeção automática nesta versão; consulte [Context Engine](context.md).
 
+## Agent Harness
+
+Na v0.5, `kyn harness start` associa uma spec ao agente já iniciado e ao ID de sessão fornecido pelo operador. `kyn harness context` compõe contexto, checkpoint e estado de qualidade. A inspeção opt-in com `kyn harness orca-probe` e `kyn harness observe` usa os comandos oficiais de leitura da CLI do Orca, sem lançar agentes. Pausa, falha, retomada, limite de tentativas e prazo lógico persistem em histórico local; a conclusão exige a evidência atual do Quality Engine. Consulte [Harness](harness.md) para fluxo, exemplos, limitações e trecho orca.yaml revisável. A integração de runtime foi testada com fixture, ainda não com o aplicativo real.
+
 ## O que falta
 
 - Validar pessoalmente uma sessão de cada agente no Orca real, incluindo worktrees já existentes.
-- Propor um hook de setup de worktree somente depois de verificar a versão e as convenções reais do Orca instalado.
+- Validar no aplicativo real o exemplo opt-in de setup, antes de automatizar qualquer alteração no orca.yaml.
 - Validar a retomada dentro do Orca real; a E2E usa Git worktrees e CLI local sem um modelo ou Orca instalado. Não existe sincronização automática entre clones distintos/máquinas.
-- Exportar integração como skill e adapter opcional usando o CLI do Orca, sem assumir disponibilidade do comando no Linux (na documentação atual, orca-ide).
+- Exportar integração como skill e testar os comandos de observação no CLI real e em hosts remotos.
 - Orquestrar quality gates existentes do Orca sem modificar permissões do agente.
 
 Não ativar permissões irrestritas, não criar bots automaticamente e não copiar arquivos de credenciais para outros worktrees.

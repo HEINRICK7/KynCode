@@ -63,12 +63,23 @@ Critério: contexto tem fonte e justificativa, política obrigatória nunca é t
 
 Ver [contrato Context Engine](context.md).
 
-## Próxima fase: 5 — Harness integrado ao Orca
+## Fase 5 — Harness integrado ao Orca
 Validar CLI e hooks oficialmente disponíveis (não presumir versão ou flags). Integrar aos runs, eventos e checkpoints de execução existentes. Permissões permanecem explícitas e controladas pelo agente/Orca; KynCode não é sandbox. Registre tentativas, falhas, retomada e limites de execução.
 
 Critério: agente novo executa planejamento, implementação e qualidade no Orca com estado auditável; retomada após falha conserva evidências.
 
-## Fase 6 — Aprendizado e observabilidade
+- [x] Máquina de estados versionada, eventos imutáveis com sequência e publicação concorrente protegida.
+- [x] Registro de spec, agente/sessão, escopo de worktree, prazo lógico e limites de tentativas.
+- [x] Pausa/falha/retomada explícita usando checkpoints, contexto integrado e confirmação declarada.
+- [x] Conclusão condicionada a recibos atuais de qualidade e spec; status informa evidência obsoleta.
+- [x] Adapter read-only para CLI Orca, probe e observação de sessão sem tratar estado done como conclusão.
+- [x] E2E real Git/CLI e fixture de integração do Orca.
+- [ ] Teste no Orca e LLM reais; validar lifecycle hooks e integração com hosts/versões diferentes.
+- [ ] Monitoramento contínuo ou acionamento por hooks, controle de processos e autenticação continuam fora do escopo.
+
+Ver [contrato de Harness](harness.md).
+
+## Próxima fase: 6 — Aprendizado e observabilidade
 Registry de skills/MCPs com autorização e proveniência; telemetria local opt-in, métricas de custo somente se o agente expuser dados confiáveis, geração de propostas de melhoria e governança de design. Nunca enviar código ou memória para terceiros sem consentimento explícito.
 
 ## Arquitetura de evolução

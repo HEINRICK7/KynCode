@@ -8,5 +8,6 @@ Antes de transferir trabalho, registre um resumo explícito via `kyn handoff --i
 Respeite as instruções existentes do projeto; em caso de conflito ou dúvida, peça decisão humana.
 Para tarefas com especificação KynCode, consulte `kyn spec status <id>`. Revise `kyn quality plan <id>` com o usuário antes de executar os gates; não trate o digest como autorização humana automática.
 Finalize uma especificação somente via `kyn spec finish <id> --run <id>` após gates aprovados no estado atual. O comando legado validate não é um quality gate.
+Quando o usuário solicitar execução rastreada, registre a spec e sessão via kyn harness start; use harness status e harness context. O prazo é lógico; nunca presuma que um agente parou. Registre checkpoints e confirme a parada externa antes de retomar. Observe o Orca somente com ID explícito da sessão. Finalize o harness só após spec finish com evidência atual.
 Não declare uma tarefa concluída sem evidências de validação. Não exponha segredos.
 <!-- kyncode:end -->
