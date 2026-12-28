@@ -1,0 +1,7 @@
+{
+  "project": "KynCode (legacy SophiaCode CLI compatibility)",
+  "docsDir": "./docs",
+  "sophiAgentsDir": "./sophiAgents",
+  "supportedProviders": ["gemini", "openai", "ollama"],
+  "bridges": ["claude", "opencode"]
+}

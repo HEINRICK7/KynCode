@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "example-mcp",
+      "kind": "mcp",
+      "description": "Illustrative remote metadata reference; replace with a reviewed source",
+      "enabled": false,
+      "capabilities": ["read metadata"],
+      "source": {"kind": "remote", "url": "https://example.invalid/mcp", "revision": "v1"}
+    }
+  ]
+}
