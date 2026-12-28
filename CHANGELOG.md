@@ -1,5 +1,12 @@
 # KynCode — Changelog
 
+## [0.4.0] - 2026-12-28
+
+- Context Engine local: manifesto explícito, ranking BM25, passagens com linhas e SHA-256.
+- Comandos index e prepare, orçamento estimado sobre o prompt integral, políticas obrigatórias.
+- Perfis portáteis de agente, anexos explícitos de checkpoint e spec com validação de workflow.
+- Restrições de leitura, tripwire de credenciais e E2E entre worktrees, sem API externa.
+
 ## [0.3.0] - 2026-12-28
 
 - Spec Engine com critérios associados a gates, histórico e estados derivados.

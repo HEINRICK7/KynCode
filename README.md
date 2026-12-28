@@ -2,7 +2,7 @@
 
 Infraestrutura local-first de governança, contexto e continuidade para agentes de desenvolvimento. O Orca continua responsável por execução, terminais, worktrees e orquestração; KynCode oferece instruções e contexto consistentes para os agentes.
 
-**Status:** versão de desenvolvimento (0.3.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização. A memória local é persistente e compartilhada entre worktrees do mesmo clone Git; não sincroniza clones remotos.
+**Status:** versão de desenvolvimento (0.4.0), não publicada. A governança é instrucional, não uma sandbox ou um mecanismo obrigatório de autorização. A memória local é persistente e compartilhada entre worktrees do mesmo clone Git; não sincroniza clones remotos.
 
 ## Instalação local
 
@@ -39,6 +39,16 @@ Sem npm link, execute `node /caminho/para/kyncode/dist/index.js setup` a partir 
 Revise o diff antes de versionar os três arquivos criados. Faça isso no branch de base para que novos worktrees recebam as instruções. Não compartilhe segredos em documentos de contexto. A leitura é restrita a caminhos conhecidos e não segue links simbólicos ativos; não é uma fronteira de segurança contra alterações concorrentes maliciosas.
 
 Veja [guia Orca](docs/kyncode/orca.md), [auditoria inicial](docs/kyncode/audit.md) e [roadmap](docs/kyncode/roadmap.md).
+
+## Context Engine: contexto específico da tarefa
+
+```bash
+kyn index
+kyn prepare --task "Corrigir deduplicação do Pix" --agent orca --max-tokens 4000
+kyn prepare --task "Revisar regras de negócio" --agent codex --json
+```
+
+Configure a lista explícita de documentos em `.kyncode/context.json`. O mecanismo lexical local seleciona passagens relevantes com caminho, linha, hash e termos encontrados. A política local é obrigatória; uma política global explicitamente selecionada também entra por inteiro. O orçamento usa **estimativa** de tokens do prompt, não um tokenizer real. Os perfis generic/codex/claude/opencode/orca geram instruções portáteis, não iniciam agentes. É possível incluir checkpoint e spec por UUID. Consulte o [contrato de contexto](docs/kyncode/context.md).
 
 ## Memória e transferência entre agentes
 
@@ -78,6 +88,7 @@ npm run typecheck
 npm run test:run
 npm run test:memory:e2e
 npm run test:quality:e2e
+npm run test:context:e2e
 npm run lint
 npm run format:check
 ```

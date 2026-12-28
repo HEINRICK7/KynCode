@@ -1,4 +1,5 @@
 import { Command } from 'commander';
+import { registerContextCommands } from '../presentation/context/commands.js';
 import { registerGovernanceCommands } from '../presentation/governance/commands.js';
 import { registerMemoryCommands } from '../presentation/memory/commands.js';
 import { registerQualityCommands } from '../presentation/quality/commands.js';
@@ -21,11 +22,12 @@ export function setupCommands(): Command {
   program
     .name('kyn')
     .description('KynCode CLI - Agent governance, memory, specs and quality')
-    .version('0.3.0');
+    .version('0.4.0');
 
   registerGovernanceCommands(program);
   registerMemoryCommands(program);
   registerQualityCommands(program);
+  registerContextCommands(program);
 
   // Command: init
   program

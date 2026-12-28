@@ -7,7 +7,8 @@ import {
 } from '../../domain/quality/model.js';
 import { openMemoryWorkspace } from '../memory/workspace.js';
 import { FileRecordRepository } from '../storage/file-record-repository.js';
-import { gitSnapshot, readSafeFile } from './git-snapshot.js';
+import { gitSnapshot } from './git-snapshot.js';
+import { readSafeFile } from '../workspace/git-files.js';
 import { runGate } from './gate-runner.js';
 
 export async function connectQuality(project: string) {

@@ -43,3 +43,6 @@ jobs:
 
       - name: Test Spec and Quality Engine (CLI)
         run: npm run test:quality:e2e
+
+      - name: Test selective context (CLI)
+        run: npm run test:context:e2e

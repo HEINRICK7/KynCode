@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "documents": [
+    "README.md",
+    "docs/kyncode/roadmap.md",
+    "docs/kyncode/orca.md",
+    "docs/kyncode/memory.md",
+    "docs/kyncode/quality.md",
+    "docs/kyncode/context.md"
+  ]
+}

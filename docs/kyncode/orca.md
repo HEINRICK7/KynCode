@@ -1,4 +1,4 @@
-# Integração com Orca: v0.2
+# Integração com Orca: v0.4
 
 KynCode não substitui o Orca nem precisa de um fork dele. O Orca executa agentes em worktrees e mantém as convenções de memória/hooks de Claude Code e Codex. KynCode cria um bloco de instruções que essas ferramentas podem ler ao serem iniciadas.
 
@@ -24,6 +24,10 @@ Com a v0.2.0, dois worktrees do mesmo clone compartilham checkpoints no Git comm
 ## Quality/Spec no worktree
 
 Na v0.3.0, defina critérios via `kyn spec create`, revise `kyn quality plan` e execute os gates somente após autorização explícita do plano. O `kyn spec finish` só aceita evidência aprovada atual no próprio worktree. O handoff pode recuperar o estado de qualidade com `kyn resume <workflow> --spec <id>`. Consulte [contrato](quality.md).
+
+## Contexto seletivo no worktree
+
+Na v0.4, revise `.kyncode/context.json` e execute `kyn index` para inspecionar o corpus. Para uma tarefa nova, `kyn prepare --task "descrição" --agent orca --max-tokens 4000` gera o prompt com política e passagens relevantes. Use o perfil do agente em execução se preferir. O resultado pode ser inserido manualmente no agente ou consumido via campo prompt do JSON. Um checkpoint e uma spec explícitos podem ser anexados. Não existe hook de injeção automática nesta versão; consulte [Context Engine](context.md).
 
 ## O que falta
 

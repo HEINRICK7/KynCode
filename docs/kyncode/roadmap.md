@@ -29,7 +29,7 @@ Critério: agente B recebe checkpoint de A e retoma uma tarefa sem repetir a dec
 
 Ver [contrato de memória](memory.md).
 
-## Agora: fase 3 — Quality e Spec engines
+## Fase 3 — Quality e Spec engines
 Reaproveitar os modelos de MVP/task existentes. Especificar critérios mensuráveis, estados e transições; implementar gates configurados explicitamente com exit code, timeout e evidências. Fechamento requer todos os gates obrigatórios e tarefas verificadas; nunca marcar tudo done apenas pela solicitação do agente. Não executar comandos extraídos de documentos de contexto.
 
 Critério: teste obrigatório falhou → tarefa não pode finalizar; correção → revalidação → sucesso; evidências persistidas.
@@ -51,7 +51,19 @@ Seleção por tarefa, proveniência, orçamento em tokens mediante tokenizer opc
 
 Critério: contexto tem fonte e justificativa, política obrigatória nunca é truncada, arquivos sensíveis excluídos.
 
-## Fase 5 — Harness integrado ao Orca
+- [x] Manifesto revisável de documentos e limites de leitura local.
+- [x] Índice lexical BM25 em memória, reconstruído no worktree atual a cada chamada.
+- [x] Passagens com caminho, linhas, digest, termos e score de relevância.
+- [x] Políticas integralmente obrigatórias, global explícita e orçamento estimado do prompt.
+- [x] Perfis de instrução generic, Codex, Claude, OpenCode e Orca.
+- [x] Anexos explícitos de checkpoint e spec; validação de workflow e escopo.
+- [x] Testes de regressão e CLI E2E em worktrees.
+- [ ] Tokenizer por modelo e ranking semântico, ambos opcionais após necessidade medida.
+- [ ] Teste integrado com agente e runtime Orca reais.
+
+Ver [contrato Context Engine](context.md).
+
+## Próxima fase: 5 — Harness integrado ao Orca
 Validar CLI e hooks oficialmente disponíveis (não presumir versão ou flags). Integrar aos runs, eventos e checkpoints de execução existentes. Permissões permanecem explícitas e controladas pelo agente/Orca; KynCode não é sandbox. Registre tentativas, falhas, retomada e limites de execução.
 
 Critério: agente novo executa planejamento, implementação e qualidade no Orca com estado auditável; retomada após falha conserva evidências.

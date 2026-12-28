@@ -4,7 +4,7 @@ import { performance } from 'node:perf_hooks';
 import { posix } from 'node:path';
 import ts from 'typescript';
 import type { Gate, GateResult, GateStatus } from '../../domain/quality/model.js';
-import { gitPaths, readSafeFile } from './git-snapshot.js';
+import { gitPaths, readSafeFile } from '../workspace/git-files.js';
 
 const maxOutput = 2 * 1024 * 1024;
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
