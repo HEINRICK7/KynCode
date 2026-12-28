@@ -5,7 +5,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { exactObject } from '../../domain/shared/record-validation.js';
 import { openMemoryWorkspace } from '../memory/workspace.js';
 import { safeFile, readSafeFile } from '../workspace/git-files.js';
-import { RuntimeService } from '../../application/runtime/service.js';
+import { RuntimeService, type SignatureVerifier } from '../../application/runtime/service.js';
 import {
   validateBinding,
   validateRequest,
@@ -49,6 +49,24 @@ function inside(root: string, path: string) {
     throw new Error('Path is outside the bound Git worktree.');
   return r;
 }
+export const ed25519Verifier: SignatureVerifier = {
+  verify: (publicKey, message, signature) => {
+    try {
+      const key = createPublicKey({
+        key: Buffer.from(publicKey, 'base64'),
+        format: 'der',
+        type: 'spki',
+      });
+      return (
+        key.asymmetricKeyType === 'ed25519' &&
+        verify(null, Buffer.from(message, 'utf8'), key, Buffer.from(signature, 'base64'))
+      );
+    } catch {
+      return false;
+    }
+  },
+};
+
 export async function connectRuntime(project: string) {
   const { workspace, harness } = await connectHarness(project);
   const root = workspace.root;
@@ -105,23 +123,7 @@ export async function connectRuntime(project: string) {
     },
     await connectControl(project),
     harness,
-    {
-      verify: (publicKey, message, signature) => {
-        try {
-          const key = createPublicKey({
-            key: Buffer.from(publicKey, 'base64'),
-            format: 'der',
-            type: 'spki',
-          });
-          return (
-            key.asymmetricKeyType === 'ed25519' &&
-            verify(null, Buffer.from(message, 'utf8'), key, Buffer.from(signature, 'base64'))
-          );
-        } catch {
-          return false;
-        }
-      },
-    },
+    ed25519Verifier,
     hashRecord,
     stableRecordId,
     randomUUID,

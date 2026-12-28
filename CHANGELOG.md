@@ -1,5 +1,19 @@
 # KynCode — Changelog
 
+## [0.10.0] - 2026-12-28
+
+### Added
+- Governed Knowledge Engine lifecycle (`kyn knowledge reviewer add|list | propose | recover-proposals | review-challenge | review | export`) storing immutable local records via `FileRecordRepository` under `knowledge/v1/{proposals,reviews,reviewers}` and creating proposal notes atomically (create-only `link()`) inside `propostas/`.
+- Cryptographically authenticated human reviews reusing the Native Runtime Ed25519 SPKI verifier (`ed25519Verifier`, `reviewerPublicKey`, `readBounded`) with private keys kept outside agent access. A CLI reviewer name alone never proves identity.
+- Explicit domain-separated signing challenge (`kyncode:knowledge-review-signature:v1`) binding `projectId`, `vaultId`, `path`, `noteId`, `contentDigest`, `decision`, `reviewer`, `reviewerPublicKey`, `sequence`, and `previousReceiptId`.
+- Atomic cross-worktree sequence serialization via deterministic receipt IDs (`stableRecordId('knowledge-review', [projectId, vaultId, path, sequence])`) and `link()`, plus fail-closed tamper/chain/replay verification across `index`, `search`, `review-challenge`, `review`, `export`, and `prepare --include-knowledge`.
+- Vault identity (`vaultId`) tracked on `.kyncode-owner.json`, `config.json` (with deterministic fallback for legacy v0.9.0 configs), proposals, and review receipts; switching vaults cleanly invalidates prior vault approvals and blocks cross-vault signature replay.
+- Safe orphan proposal handling: automatic SHA-256-verified rollback when proposal receipt persistence fails, safe idempotent recovery on exact-content `propose` retries, `kyn knowledge recover-proposals [--dry-run]`, and refusal to review unrecovered orphans.
+- Anti-self-approval blocking agent labels (`agent:*`, `bot:*`, `ai:*`, `llm:*`, `assistant`, `codex`, `claude`, `opencode`, `orca`, `antigravity`, `gemini`, `gpt`, `copilot`, `cursor`) and registered proposal authors even with valid Ed25519 signatures.
+- External Obsidian edits immediately invalidate prior approvals to `stale`; `export` refuses private, unreviewed, stale, and revoked notes, deduplicates repeated `--paths`, and enforces `--max-chars` over the full formatted JSON response.
+- Opt-in selective Context Engine integration (`kyn prepare --include-knowledge [--max-knowledge-results 3]`) attaching only current Ed25519-approved `project` passages within `--max-tokens` without evicting mandatory policies, task, explicit attachments, or baseline repository passages.
+- Extended unit/integration negative security suite (`tests/kyn-knowledge.test.ts`), full CLI E2E smoke test (`scripts/smoke-knowledge.mjs`), and tag sanitization via `shortText` (`assertContextText`).
+
 ## [0.9.0] - 2026-12-28
 
 ### Added
