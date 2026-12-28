@@ -18,7 +18,7 @@ Ferramentas desconhecidas, subagentes sem binding próprio, contexto remoto, she
 
 **Isto não é um sandbox.** Não há garantia de que cada ferramenta passe por hooks, que a versão instalada tenha o mesmo schema, que um processo ausente ou timeout seja bloqueado pelo host, nem que comandos aprovados não iniciem processos/acessem arquivos fora do escopo. Codex tem superfícies que podem não emitir PreToolUse (por exemplo, certas entradas em sessões de terminal), e outros hooks podem mudar uma chamada. A correlação de post detecta divergências observáveis; não prova cobertura total. Não execute um agente não confiável sob a mesma identidade que administra as políticas e os recibos.
 
-Use Orca em **Settings → Agents → Agent Permissions → Manual**. Nunca habilite bypass de permissões ou trust de hooks para fazer funcionar. Preserve os hooks de status do Orca. A versão presente neste pacote foi testada com fixtures JSON e Git reais, não com os binários reais do Orca, Codex ou Claude.
+Use Orca em **Settings → Agents → Agent Permissions → Manual**. Nunca habilite bypass de permissões ou trust de hooks para fazer funcionar. Preserve os hooks de status do Orca. Na validação real com Orca `1.4.324`, constatou-se que `~/.codex/hooks.json` já contém hooks gerenciados pelo Orca (`PreToolUse`, `PostToolUse`, `SessionStart`, `Stop`, `UserPromptSubmit`, `PermissionRequest`, `SubagentStart`, `SubagentStop`, `Interrupt`) que precisam ser preservados em qualquer mesclagem opt-in. A integração ao vivo com binários reais de Codex e Claude Code ainda permanece pendente de validação.
 
 ## Preparar uma sessão controlada
 
