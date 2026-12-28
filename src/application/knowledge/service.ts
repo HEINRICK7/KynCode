@@ -1,5 +1,6 @@
-// Pure application use cases for the governed Knowledge Engine (v0.10.0).
+// Pure application use cases for the governed Knowledge Engine (v0.10.1).
 import type { SignatureVerifier } from '../runtime/service.js';
+import { instant, shortText } from '../../domain/shared/record-validation.js';
 import {
   KNOWLEDGE_LIMITS,
   KNOWLEDGE_NOTICE,
@@ -9,26 +10,40 @@ import {
   ed25519PublicKey,
   ed25519Signature,
   indexKnowledgeCorpus,
+  knowledgeHeadAnchorPayload,
+  knowledgeHeadDigestPayload,
   knowledgeReviewChallengePayload,
+  knowledgeReviewerEnrollmentPayload,
   parseKnowledgeNote,
   renderProposalMarkdown,
   resolveReviewStatus,
   searchKnowledgeCorpus,
   selectApprovedKnowledgeForContext,
   validateKnowledgeConfig,
+  validateKnowledgeHeadAnchor,
+  validateKnowledgeLocalHighWater,
   validateKnowledgeRelativePath,
   validateKnowledgeReviewReceipt,
   validateKnowledgeReviewerBinding,
+  validateKnowledgeTrustAuthority,
+  validateKnowledgeTrustPolicy,
+  validateKnowledgeVaultHeadMirror,
   validateProposalDraft,
   validateProposalRecord,
+  type KnowledgeChainHeadEntry,
   type KnowledgeConfig,
+  type KnowledgeHeadAnchor,
   type KnowledgeIssue,
+  type KnowledgeLocalHighWater,
   type KnowledgeNoteInput,
   type KnowledgeProposalRecord,
   type KnowledgeReviewDecision,
   type KnowledgeReviewReceipt,
   type KnowledgeReviewerBinding,
   type KnowledgeScanSummary,
+  type KnowledgeTrustAuthority,
+  type KnowledgeTrustPolicy,
+  type KnowledgeVaultHeadMirror,
 } from '../../domain/knowledge/model.js';
 
 export interface KnowledgeConfigStore {
@@ -39,6 +54,18 @@ export interface KnowledgeConfigStore {
 export interface KnowledgeRecordStore<T extends { id: string }> {
   list(): Promise<T[]>;
   append(record: T): Promise<void>;
+}
+
+export interface KnowledgeAuthorityStore {
+  load(): Promise<KnowledgeTrustAuthority | null>;
+  save(authority: KnowledgeTrustAuthority): Promise<void>;
+  loadRepoPin(): Promise<KnowledgeTrustPolicy | null>;
+  writeRepoPin(policy: KnowledgeTrustPolicy): Promise<void>;
+}
+
+export interface KnowledgeHeadAnchorGateway {
+  readAnchor(path: string): Promise<KnowledgeHeadAnchor | null>;
+  writeAnchor(path: string, anchor: KnowledgeHeadAnchor): Promise<string>;
 }
 
 export interface KnowledgeReadResult {
@@ -80,11 +107,35 @@ export interface KnowledgeVaultGateway {
     relativePath: string,
     expectedSha256: string
   ): Promise<boolean>;
+  readVaultHeadMirror?(config: KnowledgeConfig): Promise<KnowledgeVaultHeadMirror | null>;
+  writeVaultHeadMirror?(config: KnowledgeConfig, mirror: KnowledgeVaultHeadMirror): Promise<void>;
 }
 
 function isAlreadyExists(error: unknown): boolean {
   if ((error as NodeJS.ErrnoException)?.code === 'EEXIST') return true;
   return error instanceof Error && /already exists|duplicate/i.test(error.message);
+}
+
+function buildHeadMap(
+  receipts: readonly KnowledgeReviewReceipt[]
+): Record<string, KnowledgeChainHeadEntry> {
+  const byPath = new Map<string, KnowledgeReviewReceipt>();
+  for (const r of receipts) {
+    const prev = byPath.get(r.path);
+    if (!prev || r.sequence > prev.sequence) byPath.set(r.path, r);
+  }
+  const paths: Record<string, KnowledgeChainHeadEntry> = {};
+  for (const path of [...byPath.keys()].sort()) {
+    const latest = byPath.get(path)!;
+    paths[path] = {
+      sequence: latest.sequence,
+      receiptId: latest.id,
+      contentDigest: latest.contentDigest,
+      decision: latest.decision,
+      recordedAt: latest.recordedAt,
+    };
+  }
+  return paths;
 }
 
 export class KnowledgeService {
@@ -102,7 +153,10 @@ export class KnowledgeService {
     private readonly reviewerStore?: KnowledgeRecordStore<KnowledgeReviewerBinding>,
     private readonly signatures?: SignatureVerifier,
     private readonly hash?: (value: unknown) => string,
-    private readonly stableId?: (namespace: string, key: unknown) => string
+    private readonly stableId?: (namespace: string, key: unknown) => string,
+    private readonly authorityStore?: KnowledgeAuthorityStore,
+    private readonly headStore?: KnowledgeRecordStore<KnowledgeLocalHighWater>,
+    private readonly anchorGateway?: KnowledgeHeadAnchorGateway
   ) {}
 
   private requireCryptoDeps(): {
@@ -124,24 +178,173 @@ export class KnowledgeService {
     };
   }
 
+  private async resolveAuthority(required: boolean): Promise<KnowledgeTrustAuthority | null> {
+    if (!this.authorityStore) {
+      if (required)
+        throw new Error(
+          'Knowledge trust authority is not configured; run kyn knowledge authority init.'
+        );
+      return null;
+    }
+    const [localRaw, repoPinRaw] = await Promise.all([
+      this.authorityStore.load(),
+      this.authorityStore.loadRepoPin(),
+    ]);
+    const local = localRaw ? validateKnowledgeTrustAuthority(localRaw) : null;
+    const repoPin = repoPinRaw ? validateKnowledgeTrustPolicy(repoPinRaw) : null;
+
+    if (local) {
+      if (local.projectId !== this.projectId) {
+        throw new Error('Knowledge trust authority belongs to a different project.');
+      }
+      if (this.hash) {
+        const expectedFingerprint = this.hash(['ed25519-spki', local.authorityPublicKey]);
+        if (local.authorityFingerprint !== expectedFingerprint) {
+          throw new Error('Tampered knowledge trust authority fingerprint detected.');
+        }
+      }
+    }
+    if (local && repoPin && local.authorityPublicKey !== repoPin.authorityPublicKey) {
+      throw new Error(
+        'Knowledge trust authority mismatch between local authority.json and .kyncode/knowledge-trust.json.'
+      );
+    }
+    if (!local && repoPin) {
+      if (!this.hash) throw new Error('Hash helper required to resolve pinned trust authority.');
+      return validateKnowledgeTrustAuthority({
+        schemaVersion: 1,
+        projectId: this.projectId,
+        authorityPublicKey: repoPin.authorityPublicKey,
+        authorityFingerprint: this.hash(['ed25519-spki', repoPin.authorityPublicKey]),
+        configuredAt: '1970-01-01T00:00:00.000Z',
+      });
+    }
+    if (!local && required) {
+      throw new Error(
+        'Knowledge trust authority is not configured; run kyn knowledge authority init.'
+      );
+    }
+    return local;
+  }
+
+  async initAuthority(input: { publicKey: string; writeRepoPin?: boolean }) {
+    if (!this.authorityStore || !this.hash) {
+      throw new Error('Knowledge trust authority storage is not configured.');
+    }
+    const authorityPublicKey = ed25519PublicKey(input.publicKey);
+    const repoPin = await this.authorityStore.loadRepoPin();
+    if (repoPin && repoPin.authorityPublicKey !== authorityPublicKey) {
+      throw new Error('Authority public key does not match pinned .kyncode/knowledge-trust.json.');
+    }
+    const authority = validateKnowledgeTrustAuthority({
+      schemaVersion: 1,
+      projectId: this.projectId,
+      authorityPublicKey,
+      authorityFingerprint: this.hash(['ed25519-spki', authorityPublicKey]),
+      configuredAt: this.now(),
+    });
+    try {
+      await this.authorityStore.save(authority);
+    } catch (error) {
+      if (isAlreadyExists(error)) {
+        throw new Error(
+          'Knowledge trust authority is already configured; authority keys are immutable.'
+        );
+      }
+      throw error;
+    }
+    if (input.writeRepoPin) {
+      await this.authorityStore.writeRepoPin(
+        validateKnowledgeTrustPolicy({ schemaVersion: 1, authorityPublicKey })
+      );
+    }
+    return { ...authority, pinnedInRepo: Boolean(input.writeRepoPin || repoPin) };
+  }
+
+  async showAuthority() {
+    const authority = await this.resolveAuthority(false);
+    const repoPin = this.authorityStore ? await this.authorityStore.loadRepoPin() : null;
+    return {
+      configured: authority !== null,
+      pinnedInRepo: repoPin !== null,
+      authority,
+    };
+  }
+
+  async reviewerEnrollmentChallenge(input: { reviewer: string; publicKey: string }) {
+    const { hash } = this.requireCryptoDeps();
+    const authority = await this.resolveAuthority(true);
+    if (!authority) {
+      throw new Error(
+        'Knowledge trust authority is not configured; run kyn knowledge authority init.'
+      );
+    }
+    const reviewer = assertHumanReviewer(input.reviewer);
+    const publicKey = ed25519PublicKey(input.publicKey);
+    const enrollmentChallenge = hash(
+      knowledgeReviewerEnrollmentPayload({
+        projectId: this.projectId,
+        authorityPublicKey: authority.authorityPublicKey,
+        reviewer,
+        publicKey,
+      })
+    );
+    return {
+      schemaVersion: 1 as const,
+      projectId: this.projectId,
+      authorityPublicKey: authority.authorityPublicKey,
+      authorityFingerprint: authority.authorityFingerprint,
+      reviewer,
+      publicKey,
+      keyFingerprint: hash(['ed25519-spki', publicKey]),
+      challenge: enrollmentChallenge,
+    };
+  }
+
   private async loadVerifiedReviewers(): Promise<KnowledgeReviewerBinding[]> {
     if (!this.reviewerStore) return [];
-    if (!this.hash || !this.stableId) {
-      throw new Error('Hash and stable ID helpers are required to verify knowledge reviewers.');
-    }
+    const authority = await this.resolveAuthority(false);
     const raw = await this.reviewerStore.list();
+    if (raw.length === 0) return [];
+    const { signatures, hash, stableId } = this.requireCryptoDeps();
+    if (!authority) {
+      throw new Error(
+        'Knowledge trust authority is required to verify registered reviewers; run kyn knowledge authority init.'
+      );
+    }
     return raw.map((entry) => {
       const binding = validateKnowledgeReviewerBinding(entry);
       if (binding.projectId !== this.projectId) {
         throw new Error('Knowledge reviewer binding belongs to a different project.');
       }
-      const expectedId = this.stableId!('knowledge-reviewer', [
+      const expectedId = stableId('knowledge-reviewer', [
         binding.projectId,
         binding.reviewer.toLowerCase(),
       ]);
-      const expectedFingerprint = this.hash!(['ed25519-spki', binding.publicKey]);
+      const expectedFingerprint = hash(['ed25519-spki', binding.publicKey]);
       if (binding.id !== expectedId || binding.keyFingerprint !== expectedFingerprint) {
         throw new Error('Tampered knowledge reviewer binding detected.');
+      }
+      if (binding.authorityPublicKey !== authority.authorityPublicKey) {
+        throw new Error('Knowledge reviewer was not enrolled by the configured trust authority.');
+      }
+      const expectedChallenge = hash(
+        knowledgeReviewerEnrollmentPayload({
+          projectId: binding.projectId,
+          authorityPublicKey: binding.authorityPublicKey,
+          reviewer: binding.reviewer,
+          publicKey: binding.publicKey,
+        })
+      );
+      if (
+        binding.enrollmentChallenge !== expectedChallenge ||
+        !signatures.verify(
+          authority.authorityPublicKey,
+          expectedChallenge,
+          binding.enrollmentSignature
+        )
+      ) {
+        throw new Error('Invalid or tampered trust authority signature on reviewer enrollment.');
       }
       return binding;
     });
@@ -170,78 +373,246 @@ export class KnowledgeService {
     return verified.filter((r) => r.vaultId === config.vaultId);
   }
 
-  // Fail-closed cryptographic verification across ALL stored receipts before filtering to active vaultId.
-  private async loadVerifiedReviews(config: KnowledgeConfig): Promise<KnowledgeReviewReceipt[]> {
+  private assertChainSatisfiesEntry(
+    sourceLabel: string,
+    path: string,
+    expected: KnowledgeChainHeadEntry,
+    byVaultPath: Map<string, KnowledgeReviewReceipt[]>
+  ): void {
+    const chain = byVaultPath.get(path) ?? [];
+    const match = chain.find((r) => r.sequence === expected.sequence);
+    if (
+      !match ||
+      match.id !== expected.receiptId ||
+      match.contentDigest !== expected.contentDigest ||
+      match.decision !== expected.decision ||
+      match.recordedAt !== expected.recordedAt
+    ) {
+      throw new Error(
+        `Review chain rollback or tampering detected against ${sourceLabel} for ${path} (sequence ${expected.sequence}).`
+      );
+    }
+  }
+
+  private async verifyExternalAnchor(
+    config: KnowledgeConfig,
+    anchorPath: string,
+    authority: KnowledgeTrustAuthority | null,
+    activeVaultReceipts: readonly KnowledgeReviewReceipt[],
+    activeByPath: Map<string, KnowledgeReviewReceipt[]>
+  ): Promise<KnowledgeHeadAnchor> {
+    if (!this.anchorGateway) {
+      throw new Error('Head anchor gateway is not configured.');
+    }
+    const { signatures, hash } = this.requireCryptoDeps();
+    if (!authority) {
+      throw new Error('Knowledge trust authority is required to verify the external head anchor.');
+    }
+    const rawAnchor = await this.anchorGateway.readAnchor(anchorPath);
+    if (!rawAnchor) {
+      throw new Error('Configured external head anchor file is missing or unreadable.');
+    }
+    const anchor = validateKnowledgeHeadAnchor(rawAnchor);
+    if (anchor.projectId !== config.projectId) {
+      throw new Error('External head anchor belongs to a different project.');
+    }
+    if (anchor.vaultId !== config.vaultId) {
+      throw new Error('External head anchor belongs to a different vault.');
+    }
+    if (anchor.authorityPublicKey !== authority.authorityPublicKey) {
+      throw new Error('External head anchor authority key mismatch.');
+    }
+    const expectedHeadDigest = hash(knowledgeHeadDigestPayload(anchor.paths));
+    if (anchor.headDigest !== expectedHeadDigest) {
+      throw new Error('Tampered external head anchor digest detected.');
+    }
+    const expectedChallenge = hash(
+      knowledgeHeadAnchorPayload({
+        projectId: anchor.projectId,
+        vaultId: anchor.vaultId,
+        totalReceipts: anchor.totalReceipts,
+        headDigest: expectedHeadDigest,
+        authorityPublicKey: anchor.authorityPublicKey,
+        anchoredAt: anchor.anchoredAt,
+      })
+    );
+    if (
+      anchor.challenge !== expectedChallenge ||
+      !signatures.verify(authority.authorityPublicKey, expectedChallenge, anchor.signature)
+    ) {
+      throw new Error('Invalid Ed25519 signature on external head anchor.');
+    }
+    if (activeVaultReceipts.length < anchor.totalReceipts) {
+      throw new Error(
+        `Review chain rollback detected against external head anchor (expected at least ${anchor.totalReceipts} receipts, found ${activeVaultReceipts.length}).`
+      );
+    }
+    for (const [path, entry] of Object.entries(anchor.paths)) {
+      this.assertChainSatisfiesEntry('external head anchor', path, entry, activeByPath);
+    }
+    return anchor;
+  }
+
+  // Fail-closed cryptographic + anti-rollback verification across ALL stored receipts,
+  // reviewer enrollments, local high-water marks, vault mirror and optional external head anchor.
+  private async loadVerifiedReviews(
+    config: KnowledgeConfig,
+    headAnchorPath?: string
+  ): Promise<KnowledgeReviewReceipt[]> {
     if (!this.reviewStore) return [];
+    const authority = await this.resolveAuthority(false);
     const raw = await this.reviewStore.list();
-    if (raw.length === 0) {
-      await this.loadVerifiedReviewers();
-      return [];
-    }
-    const { signatures, hash, stableId } = this.requireCryptoDeps();
     const reviewers = await this.loadVerifiedReviewers();
-    const reviewerMap = new Map(reviewers.map((b) => [b.reviewer.toLowerCase(), b]));
+    const verified: KnowledgeReviewReceipt[] = [];
 
-    const verified = raw.map((entry) => {
-      const receipt = validateKnowledgeReviewReceipt(entry);
-      if (receipt.projectId !== config.projectId) {
-        throw new Error('Knowledge review receipt belongs to a different project.');
-      }
-      const expectedId = stableId('knowledge-review', [
-        receipt.projectId,
-        receipt.vaultId,
-        receipt.path,
-        receipt.sequence,
-      ]);
-      if (receipt.id !== expectedId) {
-        throw new Error('Tampered knowledge review receipt identity detected.');
-      }
-      const binding = reviewerMap.get(receipt.reviewer.toLowerCase());
-      if (!binding || binding.publicKey !== receipt.reviewerPublicKey) {
-        throw new Error(
-          'Unauthenticated or tampered knowledge review receipt (unknown reviewer or key mismatch).'
-        );
-      }
-      const expectedChallenge = hash(knowledgeReviewChallengePayload(receipt));
-      if (receipt.challenge !== expectedChallenge) {
-        throw new Error('Tampered knowledge review challenge digest detected.');
-      }
-      if (!signatures.verify(binding.publicKey, expectedChallenge, receipt.signature)) {
-        throw new Error('Invalid or tampered Ed25519 signature on knowledge review receipt.');
-      }
-      return receipt;
-    });
+    if (raw.length > 0) {
+      const { signatures, hash, stableId } = this.requireCryptoDeps();
+      const reviewerMap = new Map(reviewers.map((b) => [b.reviewer.toLowerCase(), b]));
 
-    // Verify uninterrupted hash-linked sequence per (vaultId, path).
-    const groups = new Map<string, KnowledgeReviewReceipt[]>();
-    for (const receipt of verified) {
-      const key = `${receipt.vaultId}\0${receipt.path}`;
-      const list = groups.get(key) ?? [];
-      list.push(receipt);
-      groups.set(key, list);
-    }
-    for (const group of groups.values()) {
-      group.sort((a, b) => a.sequence - b.sequence);
-      if (group[0].sequence !== 1 || group[0].previousReceiptId !== null) {
-        throw new Error('Tampered knowledge review sequence chain detected.');
+      for (const entry of raw) {
+        const receipt = validateKnowledgeReviewReceipt(entry);
+        if (receipt.projectId !== config.projectId) {
+          throw new Error('Knowledge review receipt belongs to a different project.');
+        }
+        const expectedId = stableId('knowledge-review', [
+          receipt.projectId,
+          receipt.vaultId,
+          receipt.path,
+          receipt.sequence,
+        ]);
+        if (receipt.id !== expectedId) {
+          throw new Error('Tampered knowledge review receipt identity detected.');
+        }
+        const binding = reviewerMap.get(receipt.reviewer.toLowerCase());
+        if (!binding || binding.publicKey !== receipt.reviewerPublicKey) {
+          throw new Error(
+            'Unauthenticated or tampered knowledge review receipt (unknown reviewer or key mismatch).'
+          );
+        }
+        const expectedChallenge = hash(knowledgeReviewChallengePayload(receipt));
+        if (receipt.challenge !== expectedChallenge) {
+          throw new Error('Tampered knowledge review challenge digest detected.');
+        }
+        if (!signatures.verify(binding.publicKey, expectedChallenge, receipt.signature)) {
+          throw new Error('Invalid or tampered Ed25519 signature on knowledge review receipt.');
+        }
+        verified.push(receipt);
       }
-      for (let i = 1; i < group.length; i++) {
-        if (
-          group[i].sequence !== group[i - 1].sequence + 1 ||
-          group[i].previousReceiptId !== group[i - 1].id
-        ) {
+
+      // Verify uninterrupted hash-linked sequence per (vaultId, path).
+      const groups = new Map<string, KnowledgeReviewReceipt[]>();
+      for (const receipt of verified) {
+        const key = `${receipt.vaultId}\0${receipt.path}`;
+        const list = groups.get(key) ?? [];
+        list.push(receipt);
+        groups.set(key, list);
+      }
+      for (const group of groups.values()) {
+        group.sort((a, b) => a.sequence - b.sequence);
+        if (group[0].sequence !== 1 || group[0].previousReceiptId !== null) {
           throw new Error('Tampered knowledge review sequence chain detected.');
+        }
+        for (let i = 1; i < group.length; i++) {
+          if (
+            group[i].sequence !== group[i - 1].sequence + 1 ||
+            group[i].previousReceiptId !== group[i - 1].id
+          ) {
+            throw new Error('Tampered knowledge review sequence chain detected.');
+          }
         }
       }
     }
 
-    return verified.filter((r) => r.vaultId === config.vaultId);
+    const activeVaultReceipts = verified.filter((r) => r.vaultId === config.vaultId);
+    const activeByPath = new Map<string, KnowledgeReviewReceipt[]>();
+    for (const receipt of activeVaultReceipts) {
+      const list = activeByPath.get(receipt.path) ?? [];
+      list.push(receipt);
+      activeByPath.set(receipt.path, list);
+    }
+
+    // 1. Check local high-water store for tail truncation.
+    if (this.headStore) {
+      const heads = (await this.headStore.list()).map(validateKnowledgeLocalHighWater);
+      for (const head of heads) {
+        if (head.projectId !== config.projectId) {
+          throw new Error('Knowledge local high-water record belongs to a different project.');
+        }
+        if (this.stableId) {
+          const expectedHeadId = this.stableId('knowledge-head', [
+            head.projectId,
+            head.vaultId,
+            head.path,
+            head.sequence,
+          ]);
+          if (head.id !== expectedHeadId) {
+            throw new Error('Tampered knowledge local high-water identity detected.');
+          }
+        }
+        if (head.vaultId !== config.vaultId) continue;
+        this.assertChainSatisfiesEntry('local high-water store', head.path, head, activeByPath);
+      }
+    }
+
+    // 2. Check vault head mirror (.kyncode-chain-head.json) for tail truncation.
+    if (this.vaultGateway.readVaultHeadMirror) {
+      const mirrorRaw = await this.vaultGateway.readVaultHeadMirror(config);
+      if (mirrorRaw) {
+        const mirror = validateKnowledgeVaultHeadMirror(mirrorRaw);
+        if (mirror.projectId !== config.projectId || mirror.vaultId !== config.vaultId) {
+          throw new Error('Knowledge vault head mirror identity mismatch.');
+        }
+        for (const [path, entry] of Object.entries(mirror.paths)) {
+          this.assertChainSatisfiesEntry('vault chain-head mirror', path, entry, activeByPath);
+        }
+      }
+    }
+
+    // 3. Check external authority-signed head anchor when pinned or explicitly provided.
+    const anchorPath = headAnchorPath ?? config.headAnchorPath;
+    if (anchorPath) {
+      await this.verifyExternalAnchor(
+        config,
+        anchorPath,
+        authority,
+        activeVaultReceipts,
+        activeByPath
+      );
+    }
+
+    return activeVaultReceipts;
   }
 
-  async registerReviewer(input: { reviewer: string; publicKey: string }) {
-    const { reviewerStore, hash, stableId } = this.requireCryptoDeps();
+  async registerReviewer(input: {
+    reviewer: string;
+    publicKey: string;
+    authoritySignature: string;
+  }) {
+    const { reviewerStore, signatures, hash, stableId } = this.requireCryptoDeps();
+    const authority = await this.resolveAuthority(true);
+    if (!authority) {
+      throw new Error(
+        'Knowledge trust authority is not configured; run kyn knowledge authority init.'
+      );
+    }
     const reviewer = assertHumanReviewer(input.reviewer);
     const publicKey = ed25519PublicKey(input.publicKey);
+    const enrollmentSignature = ed25519Signature(input.authoritySignature);
+    const enrollmentChallenge = hash(
+      knowledgeReviewerEnrollmentPayload({
+        projectId: this.projectId,
+        authorityPublicKey: authority.authorityPublicKey,
+        reviewer,
+        publicKey,
+      })
+    );
+    if (
+      !signatures.verify(authority.authorityPublicKey, enrollmentChallenge, enrollmentSignature)
+    ) {
+      throw new Error(
+        'Invalid trust authority Ed25519 signature for reviewer enrollment (unauthorized key registration).'
+      );
+    }
     const binding = validateKnowledgeReviewerBinding({
       schemaVersion: 1,
       id: stableId('knowledge-reviewer', [this.projectId, reviewer.toLowerCase()]),
@@ -249,6 +620,9 @@ export class KnowledgeService {
       reviewer,
       publicKey,
       keyFingerprint: hash(['ed25519-spki', publicKey]),
+      authorityPublicKey: authority.authorityPublicKey,
+      enrollmentChallenge,
+      enrollmentSignature,
       registeredAt: this.now(),
     });
     try {
@@ -266,7 +640,12 @@ export class KnowledgeService {
     return this.loadVerifiedReviewers();
   }
 
-  async init(input: { vaultPath: string; namespace?: string; update?: boolean }) {
+  async init(input: {
+    vaultPath: string;
+    namespace?: string;
+    update?: boolean;
+    headAnchorPath?: string;
+  }) {
     const existing = await this.configStore.load();
     const namespace =
       input.namespace ?? existing?.namespace ?? 'proj-' + this.projectId.slice(0, 12);
@@ -281,7 +660,8 @@ export class KnowledgeService {
         existing.vaultRoot === prepared.vaultRoot &&
         existing.corpusRoot === prepared.corpusRoot &&
         existing.namespace === namespace &&
-        existing.vaultId === prepared.vaultId;
+        existing.vaultId === prepared.vaultId &&
+        (input.headAnchorPath === undefined || input.headAnchorPath === existing.headAnchorPath);
       if (!sameTarget && !input.update) {
         throw new Error(
           'Knowledge Engine is already configured for a different vault or vault identity; pass --update explicitly to change it.'
@@ -305,6 +685,7 @@ export class KnowledgeService {
       corpusRoot: prepared.corpusRoot,
       readOnly: true,
       createdAt: this.now(),
+      ...(input.headAnchorPath !== undefined ? { headAnchorPath: input.headAnchorPath } : {}),
     });
     await this.configStore.save(config, Boolean(existing && input.update));
     return {
@@ -326,12 +707,111 @@ export class KnowledgeService {
     return validateKnowledgeConfig(config);
   }
 
-  async index(input?: { includePrivate?: boolean }) {
+  async showHead(headAnchorPath?: string) {
+    const config = await this.requireConfig();
+    const { hash } = this.requireCryptoDeps();
+    const reviews = await this.loadVerifiedReviews(config, headAnchorPath);
+    const paths = buildHeadMap(reviews);
+    return {
+      schemaVersion: 1 as const,
+      projectId: config.projectId,
+      vaultId: config.vaultId,
+      totalReceipts: reviews.length,
+      paths,
+      headDigest: hash(knowledgeHeadDigestPayload(paths)),
+      pinnedAnchorPath: config.headAnchorPath ?? null,
+    };
+  }
+
+  async headAnchorChallenge(input?: { anchoredAt?: string; headAnchorPath?: string }) {
+    const { hash } = this.requireCryptoDeps();
+    const authority = await this.resolveAuthority(true);
+    if (!authority) {
+      throw new Error(
+        'Knowledge trust authority is not configured; run kyn knowledge authority init.'
+      );
+    }
+    const config = await this.requireConfig();
+    const reviews = await this.loadVerifiedReviews(config, input?.headAnchorPath);
+    const paths = buildHeadMap(reviews);
+    const headDigest = hash(knowledgeHeadDigestPayload(paths));
+    const anchoredAt = input?.anchoredAt ? instant(input.anchoredAt) : this.now();
+    const challenge = hash(
+      knowledgeHeadAnchorPayload({
+        projectId: config.projectId,
+        vaultId: config.vaultId,
+        totalReceipts: reviews.length,
+        headDigest,
+        authorityPublicKey: authority.authorityPublicKey,
+        anchoredAt,
+      })
+    );
+    return {
+      schemaVersion: 1 as const,
+      projectId: config.projectId,
+      vaultId: config.vaultId,
+      totalReceipts: reviews.length,
+      paths,
+      headDigest,
+      authorityPublicKey: authority.authorityPublicKey,
+      authorityFingerprint: authority.authorityFingerprint,
+      anchoredAt,
+      challenge,
+    };
+  }
+
+  async anchorHead(input: {
+    anchoredAt: string;
+    signature: string;
+    outPath: string;
+    pin?: boolean;
+  }) {
+    if (!this.anchorGateway) throw new Error('Head anchor gateway is not configured.');
+    const { signatures } = this.requireCryptoDeps();
+    const config = await this.requireConfig();
+    const ch = await this.headAnchorChallenge({ anchoredAt: input.anchoredAt });
+    const signature = ed25519Signature(input.signature);
+    if (!signatures.verify(ch.authorityPublicKey, ch.challenge, signature)) {
+      throw new Error('Invalid trust authority Ed25519 signature for head anchor.');
+    }
+    const anchor = validateKnowledgeHeadAnchor({
+      schemaVersion: 1,
+      projectId: ch.projectId,
+      vaultId: ch.vaultId,
+      totalReceipts: ch.totalReceipts,
+      paths: ch.paths,
+      headDigest: ch.headDigest,
+      authorityPublicKey: ch.authorityPublicKey,
+      challenge: ch.challenge,
+      signature,
+      anchoredAt: ch.anchoredAt,
+    });
+    const canonicalPath = await this.anchorGateway.writeAnchor(input.outPath, anchor);
+    if (input.pin) {
+      const updated = validateKnowledgeConfig({ ...config, headAnchorPath: canonicalPath });
+      await this.configStore.save(updated, true);
+    }
+    return { anchorPath: canonicalPath, pinned: Boolean(input.pin), anchor };
+  }
+
+  async verifyHeadAnchor(anchorPath: string) {
+    const config = await this.requireConfig();
+    const reviews = await this.loadVerifiedReviews(config, anchorPath);
+    return {
+      verified: true,
+      projectId: config.projectId,
+      vaultId: config.vaultId,
+      anchorPath,
+      totalReceipts: reviews.length,
+    };
+  }
+
+  async index(input?: { includePrivate?: boolean; headAnchorPath?: string }) {
     const includePrivate = Boolean(input?.includePrivate);
     const config = await this.requireConfig();
     const [corpus, reviews] = await Promise.all([
       this.vaultGateway.readCorpus(config),
-      this.loadVerifiedReviews(config),
+      this.loadVerifiedReviews(config, input?.headAnchorPath),
     ]);
     const indexed = indexKnowledgeCorpus(
       corpus.notes,
@@ -392,11 +872,12 @@ export class KnowledgeService {
     includePrivate?: boolean;
     limit?: number;
     maxChars?: number;
+    headAnchorPath?: string;
   }) {
     const config = await this.requireConfig();
     const [corpus, reviews] = await Promise.all([
       this.vaultGateway.readCorpus(config),
-      this.loadVerifiedReviews(config),
+      this.loadVerifiedReviews(config, input.headAnchorPath),
     ]);
     return searchKnowledgeCorpus({
       ...input,
@@ -629,16 +1110,22 @@ export class KnowledgeService {
       decision: KnowledgeReviewDecision;
       digest: string;
       reviewer: string;
+      note: string;
+      recordedAt?: string;
+      headAnchorPath?: string;
     }
   ) {
     if (input.decision !== 'approve' && input.decision !== 'reject' && input.decision !== 'revoke')
       throw new Error('Invalid knowledge review decision.');
+    if (!this.worktreeId) throw new Error('Worktree ID is required for knowledge reviews.');
     const { hash, stableId } = this.requireCryptoDeps();
     const safePath = validateKnowledgeRelativePath(input.path);
+    const note = shortText(input.note, 300);
+    const recordedAt = input.recordedAt ? instant(input.recordedAt) : this.now();
     const [corpus, proposals, verifiedReviews, reviewers] = await Promise.all([
       this.vaultGateway.readCorpus(config),
       this.loadVerifiedProposals(config),
-      this.loadVerifiedReviews(config),
+      this.loadVerifiedReviews(config, input.headAnchorPath),
       this.loadVerifiedReviewers(),
     ]);
     const rawNote = corpus.notes.find((n) => n.path === safePath);
@@ -675,12 +1162,16 @@ export class KnowledgeService {
       .filter((r) => r.path === parsed.path)
       .sort((a, b) => a.sequence - b.sequence);
     const latest = pathReviews.at(-1) ?? null;
+    if (latest && recordedAt < latest.recordedAt) {
+      throw new Error('Review recordedAt timestamp cannot precede the previous receipt.');
+    }
     const sequence = (latest?.sequence ?? 0) + 1;
     const previousReceiptId = latest?.id ?? null;
     const challenge = hash(
       knowledgeReviewChallengePayload({
         projectId: config.projectId,
         vaultId: config.vaultId,
+        worktreeId: this.worktreeId,
         path: parsed.path,
         noteId: parsed.noteId,
         contentDigest: parsed.sha256,
@@ -689,6 +1180,8 @@ export class KnowledgeService {
         reviewerPublicKey: binding.publicKey,
         sequence,
         previousReceiptId,
+        note,
+        recordedAt,
       })
     );
     const receiptId = stableId('knowledge-review', [
@@ -703,6 +1196,8 @@ export class KnowledgeService {
       binding,
       sequence,
       previousReceiptId,
+      note,
+      recordedAt,
       challenge,
       receiptId,
     };
@@ -713,6 +1208,9 @@ export class KnowledgeService {
     decision: KnowledgeReviewDecision;
     digest: string;
     reviewer: string;
+    note: string;
+    recordedAt?: string;
+    headAnchorPath?: string;
   }) {
     const config = await this.requireConfig();
     const ctx = await this.prepareReviewContext(config, input);
@@ -720,6 +1218,7 @@ export class KnowledgeService {
       schemaVersion: 1 as const,
       projectId: config.projectId,
       vaultId: config.vaultId,
+      worktreeId: this.worktreeId!,
       path: ctx.parsed.path,
       noteId: ctx.parsed.noteId,
       contentDigest: ctx.parsed.sha256,
@@ -728,6 +1227,8 @@ export class KnowledgeService {
       keyFingerprint: ctx.binding.keyFingerprint,
       sequence: ctx.sequence,
       previousReceiptId: ctx.previousReceiptId,
+      note: ctx.note,
+      recordedAt: ctx.recordedAt,
       challenge: ctx.challenge,
     };
   }
@@ -739,15 +1240,17 @@ export class KnowledgeService {
     reviewer: string;
     signature: string;
     note: string;
+    recordedAt: string;
+    headAnchorPath?: string;
   }) {
     if (!this.reviewStore || !this.worktreeId) throw new Error('Review storage is not configured.');
-    const { signatures } = this.requireCryptoDeps();
+    const { signatures, stableId } = this.requireCryptoDeps();
     const config = await this.requireConfig();
     const ctx = await this.prepareReviewContext(config, input);
     const signature = ed25519Signature(input.signature);
     if (!signatures.verify(ctx.binding.publicKey, ctx.challenge, signature)) {
       throw new Error(
-        'Invalid Ed25519 signature for knowledge review challenge (possible wrong key, forged identity, stale vault/note, or replay).'
+        'Invalid Ed25519 signature for knowledge review challenge (possible wrong key, forged identity, tampered metadata, stale vault/note, or replay).'
       );
     }
     const receipt = validateKnowledgeReviewReceipt({
@@ -758,7 +1261,7 @@ export class KnowledgeService {
       worktreeId: this.worktreeId,
       sequence: ctx.sequence,
       previousReceiptId: ctx.previousReceiptId,
-      recordedAt: this.now(),
+      recordedAt: ctx.recordedAt,
       path: ctx.parsed.path,
       noteId: ctx.parsed.noteId,
       contentDigest: ctx.parsed.sha256,
@@ -767,7 +1270,7 @@ export class KnowledgeService {
       reviewerPublicKey: ctx.binding.publicKey,
       challenge: ctx.challenge,
       signature,
-      note: input.note,
+      note: ctx.note,
     });
     try {
       await this.reviewStore.append(receipt);
@@ -779,10 +1282,45 @@ export class KnowledgeService {
       }
       throw error;
     }
-    const resolved = resolveReviewStatus(ctx.parsed, config.projectId, config.vaultId, [
-      ...ctx.verifiedReviews,
-      receipt,
-    ]);
+
+    const updatedReceipts = [...ctx.verifiedReviews, receipt];
+    if (this.headStore) {
+      const highWater = validateKnowledgeLocalHighWater({
+        schemaVersion: 1,
+        id: stableId('knowledge-head', [
+          receipt.projectId,
+          receipt.vaultId,
+          receipt.path,
+          receipt.sequence,
+        ]),
+        projectId: receipt.projectId,
+        vaultId: receipt.vaultId,
+        path: receipt.path,
+        sequence: receipt.sequence,
+        receiptId: receipt.id,
+        contentDigest: receipt.contentDigest,
+        decision: receipt.decision,
+        recordedAt: receipt.recordedAt,
+      });
+      await this.headStore.append(highWater);
+    }
+    if (this.vaultGateway.writeVaultHeadMirror) {
+      const mirror = validateKnowledgeVaultHeadMirror({
+        schemaVersion: 1,
+        projectId: config.projectId,
+        vaultId: config.vaultId,
+        updatedAt: receipt.recordedAt,
+        paths: buildHeadMap(updatedReceipts),
+      });
+      await this.vaultGateway.writeVaultHeadMirror(config, mirror);
+    }
+
+    const resolved = resolveReviewStatus(
+      ctx.parsed,
+      config.projectId,
+      config.vaultId,
+      updatedReceipts
+    );
     return {
       receipt,
       ...resolved,
@@ -792,11 +1330,16 @@ export class KnowledgeService {
     };
   }
 
-  async export(input?: { paths?: string[]; type?: string; maxChars?: number }) {
+  async export(input?: {
+    paths?: string[];
+    type?: string;
+    maxChars?: number;
+    headAnchorPath?: string;
+  }) {
     const config = await this.requireConfig();
     const [corpus, reviews] = await Promise.all([
       this.vaultGateway.readCorpus(config),
-      this.loadVerifiedReviews(config),
+      this.loadVerifiedReviews(config, input?.headAnchorPath),
     ]);
     return buildKnowledgeExport({
       notes: corpus.notes,
@@ -812,11 +1355,11 @@ export class KnowledgeService {
     });
   }
 
-  async selectForContext(input: { task: string; maxResults?: number }) {
+  async selectForContext(input: { task: string; maxResults?: number; headAnchorPath?: string }) {
     const config = await this.requireConfig();
     const [corpus, reviews] = await Promise.all([
       this.vaultGateway.readCorpus(config),
-      this.loadVerifiedReviews(config),
+      this.loadVerifiedReviews(config, input.headAnchorPath),
     ]);
     return selectApprovedKnowledgeForContext({
       notes: corpus.notes,

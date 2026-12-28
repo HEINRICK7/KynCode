@@ -7,7 +7,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 [English](README.md) · [Primeiros passos](docs/quickstart.md) · [Documentação](docs/README.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Prévia de desenvolvimento — v0.10.0.** A CLI, os fluxos entre worktrees e o Knowledge Engine governado (`propose`, `review`, `export`, `prepare --include-knowledge` opt-in) estão implementados e testados automaticamente. A validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
+> **Prévia de desenvolvimento — v0.10.1.** A CLI, os fluxos entre worktrees e o Knowledge Engine governado (`authority`, `reviewer`, `propose`, `review`, `head`, `export`, `prepare --include-knowledge` opt-in) estão implementados e testados automaticamente. A validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
 
 ## O que o KynCode resolve?
 

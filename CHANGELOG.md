@@ -1,5 +1,13 @@
 # KynCode — Changelog
 
+## [0.10.1] - 2026-12-28
+
+### Security
+- Added independent Ed25519 trust authority (`kyn knowledge authority init|show`, optional Git-tracked `.kyncode/knowledge-trust.json` pin) and required authority-signed enrollment (`kyn knowledge reviewer challenge|add`) for every registered human reviewer key.
+- Upgraded knowledge review signatures to `kyncode:knowledge-review-signature:v2`, binding all receipt metadata including `worktreeId`, `note` (review rationale), and monotonic `recordedAt` timestamp.
+- Added layered rollback/tail-truncation protection: local high-water store (`knowledge/v1/heads/`), vault mirror (`.kyncode-chain-head.json`), and authority-signed external chain-head anchors (`kyn knowledge head show|challenge|anchor|verify`, `--head-anchor` / `--pin`).
+- Documented honest local-first security limits in `SECURITY.md` and `docs/kyncode/knowledge.md`.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

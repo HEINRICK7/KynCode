@@ -195,53 +195,103 @@ try {
   assert.equal(afterNote.declaredStatus, 'accepted');
   assert.equal(afterNote.reviewStatus, 'unreviewed');
 
-  // 7. v0.10.0 governed lifecycle: Ed25519 reviewer auth, propose, review, anti-self-approval,
-  //    replay/vault-switch/tamper guards, orphan recovery, export, opt-in prepare, stale & revoke.
+  // 7. v0.10.1 governed lifecycle: trust authority, signed reviewer enrollment, full metadata v2 Ed25519
+  //    signatures, anti-self-approval, replay/vault-switch/tamper/rollback guards, orphan recovery, export & prepare.
+  const authority = generateKeyPairSync('ed25519');
+  const rogueAuth = generateKeyPairSync('ed25519');
   const revB = generateKeyPairSync('ed25519');
   const revC = generateKeyPairSync('ed25519');
   const attacker = generateKeyPairSync('ed25519');
+  const authPubFile = join(root, 'authority.pub.pem');
+  const authSigFile = join(root, 'authority-sig.bin');
+  const anchorFile = join(root, 'external-head-anchor.json');
   const pubBFile = join(root, 'reviewer-b.pub.pem');
   const privBFile = join(root, 'reviewer-b.priv.pem');
   const pubCFile = join(root, 'reviewer-c.pub.pem');
   const sigFile = join(root, 'review-sig.bin');
   const replaySigFile = join(root, 'replay-sig.bin');
+  writeFileSync(authPubFile, authority.publicKey.export({ format: 'pem', type: 'spki' }));
   writeFileSync(pubBFile, revB.publicKey.export({ format: 'pem', type: 'spki' }));
   writeFileSync(privBFile, revB.privateKey.export({ format: 'pem', type: 'pkcs8' }));
   writeFileSync(pubCFile, revC.publicKey.export({ format: 'pem', type: 'spki' }));
 
-  // Refuse private PEM when registering reviewers.
+  // Configure independent trust authority (public key only).
+  const authInfo = json(projectA, ['knowledge', 'authority', 'init', '--public-key', authPubFile]);
+  assert.equal(authInfo.projectId, initA.projectId);
+  assert.equal(json(projectA, ['knowledge', 'authority', 'show']).configured, true);
+
+  // Refuse private PEM when enrolling reviewers.
   assert.match(
     kyn(
       projectA,
-      ['knowledge', 'reviewer', 'add', '--reviewer', 'human:reviewer-b', '--public-key', privBFile],
+      ['knowledge', 'reviewer', 'challenge', '--reviewer', 'human:reviewer-b', '--public-key', privBFile],
       1
     ).stderr,
     /public PEM/i
   );
-  // Register independent human reviewers B and C.
-  const addedB = json(projectA, [
+
+  function enrollCliReviewer(dir, reviewer, pubFile) {
+    const ch = kyn(dir, [
+      'knowledge',
+      'reviewer',
+      'challenge',
+      '--reviewer',
+      reviewer,
+      '--public-key',
+      pubFile,
+    ]).stdout;
+    assert.match(ch, /^[a-f0-9]{64}$/);
+    writeFileSync(authSigFile, sign(null, Buffer.from(ch, 'utf8'), authority.privateKey));
+    return json(dir, [
+      'knowledge',
+      'reviewer',
+      'add',
+      '--reviewer',
+      reviewer,
+      '--public-key',
+      pubFile,
+      '--authority-signature',
+      authSigFile,
+    ]);
+  }
+
+  // Rogue authority signature rejected on reviewer enrollment.
+  const bCh = kyn(projectA, [
     'knowledge',
     'reviewer',
-    'add',
+    'challenge',
     '--reviewer',
     'human:reviewer-b',
     '--public-key',
     pubBFile,
-  ]);
+  ]).stdout;
+  writeFileSync(authSigFile, sign(null, Buffer.from(bCh, 'utf8'), rogueAuth.privateKey));
+  assert.match(
+    kyn(
+      projectA,
+      [
+        'knowledge',
+        'reviewer',
+        'add',
+        '--reviewer',
+        'human:reviewer-b',
+        '--public-key',
+        pubBFile,
+        '--authority-signature',
+        authSigFile,
+      ],
+      1
+    ).stderr,
+    /authority/i
+  );
+
+  const addedB = enrollCliReviewer(projectA, 'human:reviewer-b', pubBFile);
   assert.equal(addedB.reviewer, 'human:reviewer-b');
-  json(projectA, [
-    'knowledge',
-    'reviewer',
-    'add',
-    '--reviewer',
-    'human:reviewer-c',
-    '--public-key',
-    pubCFile,
-  ]);
+  enrollCliReviewer(projectA, 'human:reviewer-c', pubCFile);
   assert.equal(json(projectA, ['knowledge', 'reviewer', 'list']).length, 2);
 
   function signCliReview(dir, path, decision, digest, reviewer, privKey, note, saveSigTo) {
-    const challenge = kyn(dir, [
+    const challenge = json(dir, [
       'knowledge',
       'review-challenge',
       path,
@@ -251,26 +301,34 @@ try {
       digest,
       '--reviewer',
       reviewer,
-    ]).stdout;
-    assert.match(challenge, /^[a-f0-9]{64}$/);
-    const sigBuf = sign(null, Buffer.from(challenge, 'utf8'), privKey);
-    writeFileSync(sigFile, sigBuf);
-    if (saveSigTo) writeFileSync(saveSigTo, sigBuf);
-    return json(dir, [
-      'knowledge',
-      'review',
-      path,
-      '--decision',
-      decision,
-      '--digest',
-      digest,
-      '--reviewer',
-      reviewer,
-      '--signature',
-      sigFile,
       '--note',
       note,
+      '--json',
     ]);
+    assert.match(challenge.challenge, /^[a-f0-9]{64}$/);
+    const sigBuf = sign(null, Buffer.from(challenge.challenge, 'utf8'), privKey);
+    writeFileSync(sigFile, sigBuf);
+    if (saveSigTo) writeFileSync(saveSigTo, sigBuf);
+    return {
+      recordedAt: challenge.recordedAt,
+      result: json(dir, [
+        'knowledge',
+        'review',
+        path,
+        '--decision',
+        decision,
+        '--digest',
+        digest,
+        '--reviewer',
+        reviewer,
+        '--note',
+        note,
+        '--recorded-at',
+        challenge.recordedAt,
+        '--signature',
+        sigFile,
+      ]),
+    };
   }
 
   const noProvFile = join(root, 'proposal-no-prov.json');
@@ -357,6 +415,8 @@ try {
           prop.contentDigest,
           '--reviewer',
           badReviewer,
+          '--note',
+          'Tentativa',
         ],
         1
       ).stderr,
@@ -376,6 +436,8 @@ try {
         prop.contentDigest,
         '--reviewer',
         'human:ghost',
+        '--note',
+        'Fantasma',
       ],
       1
     ).stderr,
@@ -394,6 +456,8 @@ try {
         '0'.repeat(64),
         '--reviewer',
         'human:reviewer-b',
+        '--note',
+        'Errado',
       ],
       1
     ).stderr,
@@ -410,6 +474,8 @@ try {
     prop.contentDigest,
     '--reviewer',
     'human:reviewer-b',
+    '--note',
+    'Aprovado após conferência',
     '--json',
   ]);
   assert.equal(chJson.vaultId, initA.vaultId);
@@ -430,10 +496,12 @@ try {
         prop.contentDigest,
         '--reviewer',
         'human:reviewer-b',
+        '--note',
+        chJson.note,
+        '--recorded-at',
+        chJson.recordedAt,
         '--signature',
         sigFile,
-        '--note',
-        'Chave falsa',
       ],
       1
     ).stderr,
@@ -444,7 +512,7 @@ try {
   assert.match(kyn(projectA, ['knowledge', 'export', '--paths', prop.path], 1).stderr, /approved/i);
 
   // Independent Ed25519-authenticated human approval enables index, search, export and opt-in context integration.
-  const approved = signCliReview(
+  const { recordedAt: approvedAt, result: approved } = signCliReview(
     projectA,
     prop.path,
     'approve',
@@ -567,7 +635,7 @@ try {
   assert.ok(prepStale.knowledge.omittedStale >= 1);
 
   // Revoke from workerA links sequence 2 to sequence 1 across worktrees.
-  const revoked = signCliReview(
+  const { result: revoked } = signCliReview(
     workerA,
     prop.path,
     'revoke',
@@ -579,6 +647,23 @@ try {
   assert.equal(revoked.reviewStatus, 'revoked');
   assert.equal(revoked.receipt.sequence, 2);
   assert.equal(revoked.receipt.previousReceiptId, approved.receipt.id);
+
+  // External authority-signed head anchor verifies against current Vault 1 chain.
+  const headCh = json(projectA, ['knowledge', 'head', 'challenge', '--json']);
+  writeFileSync(authSigFile, sign(null, Buffer.from(headCh.challenge, 'utf8'), authority.privateKey));
+  const anchored = json(projectA, [
+    'knowledge',
+    'head',
+    'anchor',
+    '--signature',
+    authSigFile,
+    '--anchored-at',
+    headCh.anchoredAt,
+    '--out',
+    anchorFile,
+  ]);
+  assert.equal(anchored.anchor.totalReceipts, 3);
+  assert.equal(json(projectA, ['knowledge', 'head', 'verify', '--anchor', anchorFile]).verified, true);
 
   // Replaying sequence 1 signature at sequence 3 fails.
   assert.match(
@@ -594,14 +679,16 @@ try {
         staleNote.sha256,
         '--reviewer',
         'human:reviewer-b',
+        '--note',
+        'Aprovado após conferência',
+        '--recorded-at',
+        approvedAt,
         '--signature',
         replaySigFile,
-        '--note',
-        'Replay indevido',
       ],
       1
     ).stderr,
-    /invalid Ed25519 signature/i
+    /timestamp|invalid Ed25519 signature/i
   );
 
   // Orphan recovery CLI (--dry-run + apply) on simulated crash file.
@@ -651,23 +738,24 @@ try {
         prop.contentDigest,
         '--reviewer',
         'human:reviewer-b',
+        '--note',
+        'Aprovado após conferência',
+        '--recorded-at',
+        approvedAt,
         '--signature',
         replaySigFile,
-        '--note',
-        'Replay cross-vault',
       ],
       1
     ).stderr,
     /invalid Ed25519 signature/i
   );
 
-  // Tampered receipt on disk blocks export and review fail-closed.
+  // Tampered receipt note (justificativa) on disk blocks export and review fail-closed.
   const commonDir = resolve(projectA, git(projectA, 'rev-parse', '--git-common-dir'));
   const receiptPath = join(commonDir, 'kyncode', 'knowledge', 'v1', 'reviews', `${approved.receipt.id}.json`);
   const receiptOrig = readFileSync(receiptPath, 'utf8');
   const receiptTampered = JSON.parse(receiptOrig);
-  receiptTampered.note = 'adulterado';
-  receiptTampered.decision = 'reject';
+  receiptTampered.note = 'justificativa adulterada';
   writeFileSync(receiptPath, JSON.stringify(receiptTampered) + '\n', { mode: 0o600 });
   assert.match(kyn(projectA, ['knowledge', 'export'], 1).stderr, /tampered|invalid|challenge|signature/i);
   assert.match(
@@ -683,6 +771,8 @@ try {
         prop.contentDigest,
         '--reviewer',
         'human:reviewer-b',
+        '--note',
+        'Nova',
       ],
       1
     ).stderr,
@@ -697,7 +787,7 @@ try {
   assert.equal(git(workerA, 'status', '--short'), '');
 
   console.log(
-    'PASS: knowledge v0.10.0 Ed25519 reviewer auth, init/index/search/propose/review-challenge/review/recover-proposals/export, anti-self-approval, replay/vault-switch/tamper guards, opt-in prepare --include-knowledge, cross-project isolation, worktree sharing, prompt-injection safety, stale invalidation, revocation and clean Git status.'
+    'PASS: knowledge v0.10.1 trust authority, signed reviewer enrollment, full metadata v2 Ed25519 signatures, layered rollback/anchor verification, orphan recovery, export, opt-in prepare --include-knowledge, cross-project isolation, worktree sharing and clean Git status.'
   );
 } finally {
   rmSync(root, { recursive: true, force: true });

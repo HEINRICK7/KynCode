@@ -1,24 +1,34 @@
 import { constants } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import { link, lstat, mkdir, open, readdir, realpath, rename, rm, unlink } from 'node:fs/promises';
-import { join, relative, resolve, sep } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import type {
+  KnowledgeAuthorityStore,
   KnowledgeConfigStore,
+  KnowledgeHeadAnchorGateway,
   KnowledgeReadResult,
   KnowledgeVaultGateway,
 } from '../../application/knowledge/service.js';
 import {
   KNOWLEDGE_CATEGORIES,
+  KNOWLEDGE_CHAIN_HEAD_FILENAME,
   KNOWLEDGE_LIMITS,
   KNOWLEDGE_OWNER_FILENAME,
   validateKnowledgeConfig,
+  validateKnowledgeHeadAnchor,
+  validateKnowledgeLocalHighWater,
   validateKnowledgeNamespaceOwner,
   validateKnowledgeRelativePath,
   validateKnowledgeReviewReceipt,
   validateKnowledgeReviewerBinding,
+  validateKnowledgeTrustAuthority,
+  validateKnowledgeTrustPolicy,
+  validateKnowledgeVaultHeadMirror,
   validateProposalRecord,
   type KnowledgeConfig,
+  type KnowledgeHeadAnchor,
   type KnowledgeIssue,
+  type KnowledgeLocalHighWater,
   type KnowledgeNamespaceOwner,
   type KnowledgeNoteInput,
   type KnowledgeProposalRecord,
@@ -26,13 +36,16 @@ import {
   type KnowledgeReviewerBinding,
   type KnowledgeScanLimitReached,
   type KnowledgeScanLimits,
+  type KnowledgeTrustAuthority,
+  type KnowledgeTrustPolicy,
+  type KnowledgeVaultHeadMirror,
 } from '../../domain/knowledge/model.js';
 import { identifier } from '../../domain/shared/record-validation.js';
 import { openMemoryWorkspace } from '../memory/workspace.js';
 import { ed25519Verifier } from '../runtime/workspace.js';
 import { FileRecordRepository } from '../storage/file-record-repository.js';
 import { hashRecord, stableRecordId } from '../storage/stable-id.js';
-import { readSafeFile } from '../workspace/git-files.js';
+import { readSafeFile, safeFile } from '../workspace/git-files.js';
 
 function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException).code === 'ENOENT';
@@ -308,6 +321,157 @@ async function verifyNamespaceOwner(
   }
 }
 
+class FileKnowledgeAuthorityStore implements KnowledgeAuthorityStore {
+  constructor(
+    private readonly base: string,
+    private readonly segments: readonly string[],
+    private readonly createBase: boolean,
+    private readonly repoRoot: string
+  ) {}
+
+  async load(): Promise<KnowledgeTrustAuthority | null> {
+    const dir = await ensurePrivateDir(this.base, this.segments, false, this.createBase);
+    if (!dir) return null;
+    const file = join(dir, 'authority.json');
+    let stat;
+    try {
+      stat = await lstat(file);
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 4_096)
+      throw new Error('Invalid knowledge trust authority file.');
+    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.size > 4_096)
+        throw new Error('Invalid knowledge trust authority file.');
+      if (process.platform !== 'win32' && (opened.mode & 0o077) !== 0)
+        throw new Error('Knowledge trust authority file is not private.');
+      const buffer = await handle.readFile();
+      return validateKnowledgeTrustAuthority(
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer))
+      );
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async save(authority: KnowledgeTrustAuthority): Promise<void> {
+    const validated = validateKnowledgeTrustAuthority(authority);
+    const dir = await ensurePrivateDir(this.base, this.segments, true, this.createBase);
+    if (!dir) throw new Error('Knowledge trust authority storage unavailable.');
+    const target = join(dir, 'authority.json');
+    const temp = join(dir, '.pending-authority-' + randomUUID());
+    const text = JSON.stringify(validated, null, 2) + '\n';
+    try {
+      const handle = await open(temp, 'wx', 0o600);
+      try {
+        await handle.writeFile(text, 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      // Atomic create-only link: authority keys cannot be overwritten locally.
+      await link(temp, target);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+
+  async loadRepoPin(): Promise<KnowledgeTrustPolicy | null> {
+    const rel = '.kyncode/knowledge-trust.json';
+    if (!(await safeFile(this.repoRoot, rel))) return null;
+    const raw = await readSafeFile(this.repoRoot, rel, 4_096);
+    return validateKnowledgeTrustPolicy(
+      JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw))
+    );
+  }
+
+  async writeRepoPin(policy: KnowledgeTrustPolicy): Promise<void> {
+    const validated = validateKnowledgeTrustPolicy(policy);
+    const dir = join(this.repoRoot, '.kyncode');
+    await mkdir(dir, { recursive: true });
+    const dirStat = await lstat(dir);
+    if (dirStat.isSymbolicLink() || !dirStat.isDirectory())
+      throw new Error('.kyncode must be a real directory.');
+    const target = join(dir, 'knowledge-trust.json');
+    const temp = join(dir, '.pending-trust-' + randomUUID());
+    try {
+      const handle = await open(temp, 'wx', 0o644);
+      try {
+        await handle.writeFile(JSON.stringify(validated, null, 2) + '\n', 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await link(temp, target);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+}
+
+class LocalHeadAnchorGateway implements KnowledgeHeadAnchorGateway {
+  async readAnchor(rawPath: string): Promise<KnowledgeHeadAnchor | null> {
+    if (!rawPath || !rawPath.trim()) throw new Error('Invalid head anchor path.');
+    const target = resolve(rawPath);
+    let stat;
+    try {
+      stat = await lstat(target);
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 262_144)
+      throw new Error('External head anchor path must be a safe regular file.');
+    const handle = await open(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.size > 262_144)
+        throw new Error('External head anchor path must be a safe regular file.');
+      const buffer = await handle.readFile();
+      return validateKnowledgeHeadAnchor(
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(buffer))
+      );
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async writeAnchor(rawPath: string, anchor: KnowledgeHeadAnchor): Promise<string> {
+    if (!rawPath || !rawPath.trim()) throw new Error('Provide an explicit --out anchor file path.');
+    const validated = validateKnowledgeHeadAnchor(anchor);
+    const target = resolve(rawPath);
+    const parent = dirname(target);
+    const parentStat = await lstat(parent);
+    if (parentStat.isSymbolicLink() || !parentStat.isDirectory())
+      throw new Error('Head anchor parent directory must be a real directory.');
+    const canonicalParent = await realpath(parent);
+    if (canonicalParent.split(sep).includes('.git'))
+      throw new Error('External head anchor cannot live inside a .git directory.');
+    const fileName = relative(parent, target);
+    if (!fileName || fileName.includes(sep) || fileName === '.' || fileName === '..')
+      throw new Error('Invalid head anchor filename.');
+    const canonicalTarget = join(canonicalParent, fileName);
+    const temp = join(canonicalParent, '.pending-anchor-' + randomUUID());
+    try {
+      const handle = await open(temp, 'wx', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(validated, null, 2) + '\n', 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await rename(temp, canonicalTarget);
+      return canonicalTarget;
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+}
+
 class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
   private readonly limits: KnowledgeScanLimits;
 
@@ -398,7 +562,11 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
         a.name < b.name ? -1 : a.name > b.name ? 1 : 0
       );
       for (const entry of entries) {
-        if (depth === 0 && entry.name === KNOWLEDGE_OWNER_FILENAME) continue;
+        if (
+          depth === 0 &&
+          (entry.name === KNOWLEDGE_OWNER_FILENAME || entry.name === KNOWLEDGE_CHAIN_HEAD_FILENAME)
+        )
+          continue;
         if (visitedEntries >= this.limits.maxVisitedEntries) {
           markLimit('max_visited_entries');
           return;
@@ -626,6 +794,87 @@ class LocalKnowledgeVaultGateway implements KnowledgeVaultGateway {
     await unlink(target);
     return true;
   }
+
+  async readVaultHeadMirror(config: KnowledgeConfig): Promise<KnowledgeVaultHeadMirror | null> {
+    const vaultStat = await lstat(config.vaultRoot);
+    if (vaultStat.isSymbolicLink() || !vaultStat.isDirectory())
+      throw new Error('Knowledge vault root is unavailable or became a symlink.');
+    const vaultRoot = await realpath(config.vaultRoot);
+    if (vaultRoot !== config.vaultRoot)
+      throw new Error('Knowledge vault root changed target; re-initialize explicitly.');
+    await assertNoSymlinkPath(vaultRoot, config.corpusRoot);
+    const corpusRoot = await realpath(config.corpusRoot);
+    if (!insideBase(vaultRoot, corpusRoot) || corpusRoot !== config.corpusRoot)
+      throw new Error('Knowledge corpus root escapes or no longer matches the configured vault.');
+    await verifyNamespaceOwner(
+      vaultRoot,
+      corpusRoot,
+      config.projectId,
+      config.namespace,
+      config.vaultId
+    );
+    const file = join(corpusRoot, KNOWLEDGE_CHAIN_HEAD_FILENAME);
+    let stat;
+    try {
+      stat = await lstat(file);
+    } catch (error) {
+      if (isMissing(error)) return null;
+      throw error;
+    }
+    if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 262_144)
+      throw new Error('Knowledge vault chain-head mirror is invalid or unsafe.');
+    const handle = await open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile() || opened.size > 262_144)
+        throw new Error('Knowledge vault chain-head mirror is invalid or unsafe.');
+      const raw = await handle.readFile();
+      return validateKnowledgeVaultHeadMirror(
+        JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw))
+      );
+    } catch (error) {
+      throw new Error('Knowledge vault chain-head mirror is unreadable or invalid.', {
+        cause: error,
+      });
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async writeVaultHeadMirror(
+    config: KnowledgeConfig,
+    mirror: KnowledgeVaultHeadMirror
+  ): Promise<void> {
+    const validated = validateKnowledgeVaultHeadMirror(mirror);
+    const vaultRoot = await realpath(config.vaultRoot);
+    if (vaultRoot !== config.vaultRoot)
+      throw new Error('Knowledge vault root changed target; re-initialize explicitly.');
+    await assertNoSymlinkPath(vaultRoot, config.corpusRoot);
+    const corpusRoot = await realpath(config.corpusRoot);
+    if (!insideBase(vaultRoot, corpusRoot) || corpusRoot !== config.corpusRoot)
+      throw new Error('Knowledge corpus root escapes or no longer matches the configured vault.');
+    await verifyNamespaceOwner(
+      vaultRoot,
+      corpusRoot,
+      config.projectId,
+      config.namespace,
+      config.vaultId
+    );
+    const target = join(corpusRoot, KNOWLEDGE_CHAIN_HEAD_FILENAME);
+    const temp = join(corpusRoot, '.pending-head-' + randomUUID());
+    try {
+      const handle = await open(temp, 'wx', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(validated, null, 2) + '\n', 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await rename(temp, target);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
 }
 
 export async function connectKnowledge(
@@ -667,6 +916,21 @@ export async function connectKnowledge(
       16_384,
       workspace.storage.createBase
     ),
+    authorityStore: new FileKnowledgeAuthorityStore(
+      workspace.storage.base,
+      [...workspace.storage.prefix, 'knowledge', 'v1'],
+      workspace.storage.createBase,
+      workspace.root
+    ),
+    headStore: new FileRecordRepository<KnowledgeLocalHighWater>(
+      workspace.storage.base,
+      [...workspace.storage.prefix, 'knowledge', 'v1', 'heads'],
+      validateKnowledgeLocalHighWater,
+      'knowledge high-water head',
+      16_384,
+      workspace.storage.createBase
+    ),
+    anchorGateway: new LocalHeadAnchorGateway(),
     vaultGateway: new LocalKnowledgeVaultGateway(scanLimits),
     signatures: ed25519Verifier,
     hash: hashRecord,

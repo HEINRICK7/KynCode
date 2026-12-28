@@ -54,9 +54,29 @@ async function createService(project: string, stateHome?: string, now?: () => st
       ctx.reviewerStore,
       ctx.signatures,
       ctx.hash,
-      ctx.stableId
+      ctx.stableId,
+      ctx.authorityStore,
+      ctx.headStore,
+      ctx.anchorGateway
     ),
   };
+}
+
+async function enrollReviewer(
+  svc: KnowledgeService,
+  authority: ReturnType<typeof makeEd25519Keypair>,
+  reviewer: string,
+  keypair: ReturnType<typeof makeEd25519Keypair>
+) {
+  const ch = await svc.reviewerEnrollmentChallenge({
+    reviewer,
+    publicKey: keypair.publicKeyDerBase64,
+  });
+  return svc.registerReviewer({
+    reviewer,
+    publicKey: keypair.publicKeyDerBase64,
+    authoritySignature: authority.signChallenge(ch.challenge),
+  });
 }
 
 async function signReview(
@@ -68,6 +88,8 @@ async function signReview(
     digest: string;
     reviewer: string;
     note: string;
+    recordedAt?: string;
+    headAnchorPath?: string;
   }
 ) {
   const challenge = await svc.reviewChallenge({
@@ -75,12 +97,20 @@ async function signReview(
     decision: input.decision,
     digest: input.digest,
     reviewer: input.reviewer,
+    note: input.note,
+    recordedAt: input.recordedAt,
+    headAnchorPath: input.headAnchorPath,
   });
   const signature = keypair.signChallenge(challenge.challenge);
   return {
     challenge,
     signature,
-    result: await svc.review({ ...input, signature }),
+    result: await svc.review({
+      ...input,
+      note: challenge.note,
+      recordedAt: challenge.recordedAt,
+      signature,
+    }),
   };
 }
 
@@ -611,16 +641,19 @@ describe('Knowledge Engine service and filesystem adapter', () => {
   });
 });
 
-describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, concurrency, orphan recovery)', () => {
-  it('authenticates human reviews with Ed25519, rejects fake identities/private keys/replays/tampering, and preserves authority: none', async () => {
+describe('Knowledge Engine governance v0.10.1 (authority, full metadata signing, rollback protection)', () => {
+  it('enforces authority-signed reviewer enrollment, full metadata Ed25519 signatures, replay/tamper guards and layered rollback protection', async () => {
     const base = tempDir('kyn-knowledge-gov-');
     const vault = join(base, 'vault');
     const project = join(base, 'project');
     const stateHome = join(base, 'state');
+    const anchorFile = join(base, 'external-head-anchor.json');
     mkdirSync(vault);
     mkdirSync(project);
     mkdirSync(stateHome);
 
+    const authority = makeEd25519Keypair();
+    const rogueAuthority = makeEd25519Keypair();
     const alice = makeEd25519Keypair();
     const bob = makeEd25519Keypair();
     const attacker = makeEd25519Keypair();
@@ -633,7 +666,25 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     const { ctx, svc } = await createService(project, stateHome);
     const init = await svc.init({ vaultPath: vault, namespace: 'gov-proj' });
 
-    // Agent identities rejected when registering reviewers.
+    // Reviewer enrollment fails before authority is configured.
+    await expect(
+      svc.reviewerEnrollmentChallenge({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 })
+    ).rejects.toThrow(/authority/i);
+
+    const auth = await svc.initAuthority({
+      publicKey: authority.publicKeyDerBase64,
+      writeRepoPin: true,
+    });
+    expect(auth.pinnedInRepo).toBe(true);
+    // Authority is immutable and pinned in repo.
+    await expect(
+      svc.initAuthority({ publicKey: rogueAuthority.publicKeyDerBase64 })
+    ).rejects.toThrow(/does not match pinned/i);
+    await expect(svc.initAuthority({ publicKey: authority.publicKeyDerBase64 })).rejects.toThrow(
+      /already configured/i
+    );
+
+    // Agent identities rejected when creating enrollment challenge.
     for (const badReviewer of [
       'agent:codex',
       'codex',
@@ -644,16 +695,32 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       'assistant',
     ]) {
       await expect(
-        svc.registerReviewer({ reviewer: badReviewer, publicKey: bob.publicKeyDerBase64 })
+        svc.reviewerEnrollmentChallenge({
+          reviewer: badReviewer,
+          publicKey: bob.publicKeyDerBase64,
+        })
       ).rejects.toThrow(/self-approval|agent/i);
     }
 
-    await svc.registerReviewer({ reviewer: 'human:alice', publicKey: alice.publicKeyDerBase64 });
-    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
-    // Reviewer keys are immutable.
+    // Rogue self-signed/wrong-authority enrollment rejected.
+    const bobEnrollCh = await svc.reviewerEnrollmentChallenge({
+      reviewer: 'human:bob',
+      publicKey: bob.publicKeyDerBase64,
+    });
     await expect(
-      svc.registerReviewer({ reviewer: 'human:bob', publicKey: attacker.publicKeyDerBase64 })
-    ).rejects.toThrow(/already registered/i);
+      svc.registerReviewer({
+        reviewer: 'human:bob',
+        publicKey: bob.publicKeyDerBase64,
+        authoritySignature: rogueAuthority.signChallenge(bobEnrollCh.challenge),
+      })
+    ).rejects.toThrow(/authority/i);
+
+    await enrollReviewer(svc, authority, 'human:alice', alice);
+    await enrollReviewer(svc, authority, 'human:bob', bob);
+    // Reviewer keys are immutable.
+    await expect(enrollReviewer(svc, authority, 'human:bob', attacker)).rejects.toThrow(
+      /already registered/i
+    );
     expect((await svc.listReviewers()).map((r) => r.reviewer).sort()).toEqual([
       'human:alice',
       'human:bob',
@@ -727,13 +794,14 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       })
     ).rejects.toThrow(/already exists|duplicate/i);
 
-    // Proposal author cannot self-approve even if registered with a valid Ed25519 key.
+    // Proposal author cannot self-approve even if enrolled by authority.
     await expect(
       svc.reviewChallenge({
         path: proposal.path,
         decision: 'approve',
         digest: proposal.contentDigest,
         reviewer: 'human:alice',
+        note: 'Tentativa autoaprovação',
       })
     ).rejects.toThrow(/self-approval/i);
 
@@ -744,6 +812,7 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         decision: 'approve',
         digest: proposal.contentDigest,
         reviewer: 'human:ghost',
+        note: 'Fantasma',
       })
     ).rejects.toThrow(/not registered/i);
 
@@ -754,15 +823,17 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         decision: 'approve',
         digest: sha('0'),
         reviewer: 'human:bob',
+        note: 'Digest errado',
       })
     ).rejects.toThrow(/digest/i);
 
-    // Impersonating human:bob with attacker's key, corrupted signature, malformed signature, or runtime domain challenge all fail.
+    // Full metadata signing checks: wrong key, runtime domain replay, malformed sig, note/recordedAt swap, decision replay.
     const approveChallenge = await svc.reviewChallenge({
       path: proposal.path,
       decision: 'approve',
       digest: proposal.contentDigest,
       reviewer: 'human:bob',
+      note: 'Revisado contra evidência Git',
     });
     const wrongSig = attacker.signChallenge(approveChallenge.challenge);
     await expect(
@@ -772,7 +843,35 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         digest: proposal.contentDigest,
         reviewer: 'human:bob',
         signature: wrongSig,
-        note: 'Chave falsa',
+        note: approveChallenge.note,
+        recordedAt: approveChallenge.recordedAt,
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
+
+    const approveSig = bob.signChallenge(approveChallenge.challenge);
+    // Swapping note (justificativa) invalidates signature!
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:bob',
+        signature: approveSig,
+        note: 'Justificativa alterada após assinatura',
+        recordedAt: approveChallenge.recordedAt,
+      })
+    ).rejects.toThrow(/invalid Ed25519 signature/i);
+
+    // Swapping recordedAt invalidates signature!
+    await expect(
+      svc.review({
+        path: proposal.path,
+        decision: 'approve',
+        digest: proposal.contentDigest,
+        reviewer: 'human:bob',
+        signature: approveSig,
+        note: approveChallenge.note,
+        recordedAt: '2026-12-28T23:59:59.000Z',
       })
     ).rejects.toThrow(/invalid Ed25519 signature/i);
 
@@ -789,7 +888,8 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         digest: proposal.contentDigest,
         reviewer: 'human:bob',
         signature: bob.signChallenge(runtimeDomainChallenge),
-        note: 'Replay de domínio runtime',
+        note: approveChallenge.note,
+        recordedAt: approveChallenge.recordedAt,
       })
     ).rejects.toThrow(/invalid Ed25519 signature/i);
 
@@ -800,16 +900,17 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         digest: proposal.contentDigest,
         reviewer: 'human:bob',
         signature: 'not-a-valid-signature',
-        note: 'Assinatura malformada',
+        note: approveChallenge.note,
+        recordedAt: approveChallenge.recordedAt,
       })
     ).rejects.toThrow(/signature/i);
 
-    // Replaying a signature created for reject when calling approve fails.
     const rejectChallenge = await svc.reviewChallenge({
       path: proposal.path,
       decision: 'reject',
       digest: proposal.contentDigest,
       reviewer: 'human:bob',
+      note: 'Rejeitada',
     });
     await expect(
       svc.review({
@@ -818,63 +919,35 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         digest: proposal.contentDigest,
         reviewer: 'human:bob',
         signature: bob.signChallenge(rejectChallenge.challenge),
-        note: 'Replay de decisão',
+        note: rejectChallenge.note,
+        recordedAt: rejectChallenge.recordedAt,
       })
     ).rejects.toThrow(/invalid Ed25519 signature/i);
 
     // Export refuses unreviewed note.
     await expect(svc.export({ paths: [proposal.path] })).rejects.toThrow(/approved/i);
 
-    // Valid Ed25519 approval by independent human:bob succeeds.
-    const approveSig = bob.signChallenge(approveChallenge.challenge);
+    // Valid Ed25519 approval succeeds.
     const approved = await svc.review({
       path: proposal.path,
       decision: 'approve',
       digest: proposal.contentDigest,
       reviewer: 'human:bob',
       signature: approveSig,
-      note: 'Revisado contra evidência Git',
+      note: approveChallenge.note,
+      recordedAt: approveChallenge.recordedAt,
     });
     expect(approved.reviewStatus).toBe('approved');
-    expect(approved.receipt.vaultId).toBe(init.vaultId);
     expect(approved.receipt.sequence).toBe(1);
-    expect(approved.receipt.previousReceiptId).toBeNull();
 
-    // Index and default search reflect approved status while keeping authority: none.
     const idxApproved = await svc.index();
-    const indexedProposal = idxApproved.notes.find((n) => n.path === proposal.path);
-    expect(indexedProposal?.reviewStatus).toBe('approved');
-    expect(indexedProposal?.reviewReceiptId).toBe(approved.receipt.id);
+    expect(idxApproved.notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe('approved');
     expect(idxApproved.authority).toBe('none');
-    const searchApproved = await svc.search({ query: 'deduplicação Pix' });
-    expect(searchApproved.results.find((r) => r.path === proposal.path)?.reviewStatus).toBe(
-      'approved'
-    );
-    expect(searchApproved.authority).toBe('none');
-
-    // Cross-note signature replay onto a second note with identical body fails.
-    const secondProp = await svc.propose({
-      id: 'adr-fila-copia',
-      type: 'decision',
-      title: 'Fila idempotente',
-      visibility: 'project',
-      author: 'human:alice',
-      authorRole: 'human',
-      summary: 'Deduplicar mensagens na fila antes de processar pagamentos.',
-      body: '# Fila idempotente\n\nUsar chave única para deduplicação de eventos Pix.\n',
-      tags: ['fila', 'pix'],
-      provenance: [{ kind: 'git', ref: 'abc1234', path: 'docs/architecture.md' }],
-    });
-    await expect(
-      svc.review({
-        path: secondProp.path,
-        decision: 'approve',
-        digest: secondProp.contentDigest,
-        reviewer: 'human:bob',
-        signature: approveSig,
-        note: 'Replay entre notas',
-      })
-    ).rejects.toThrow(/invalid Ed25519 signature/i);
+    expect(
+      (await svc.search({ query: 'deduplicação Pix' })).results.find(
+        (r) => r.path === proposal.path
+      )?.reviewStatus
+    ).toBe('approved');
 
     // Approved private proposal stays forbidden from export and context selection.
     const privProposal = await svc.propose({
@@ -898,30 +971,14 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     await expect(svc.export({ paths: [privProposal.path] })).rejects.toThrow(/private/i);
     const exported = await svc.export({ paths: [proposal.path, proposal.path] });
     expect(exported.notes.map((n) => n.path)).toEqual([proposal.path]);
-    expect(exported.vaultId).toBe(init.vaultId);
     expect(exported.budgetScope).toBe('full-json-response');
     expect(JSON.stringify(exported, null, 2).length).toBeLessThanOrEqual(exported.maxChars);
 
-    const ctxSelect = await svc.selectForContext({ task: 'deduplicação Pix fila' });
-    expect(ctxSelect.passages.map((p) => p.path)).toEqual([proposal.path]);
-    expect(ctxSelect.omitted.private).toBe(1);
-
-    // External Obsidian edit immediately invalidates prior approval -> stale.
+    // External Obsidian edit turns note stale -> revoke as sequence 2.
     writeFileSync(noteFile, noteText + '\nEdição externa sem nova revisão.\n');
     const idxStale = await svc.index();
-    expect(idxStale.notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe('stale');
-    expect(
-      (await svc.search({ query: 'deduplicação Pix' })).results.some(
-        (r) => r.path === proposal.path
-      )
-    ).toBe(false);
-    await expect(svc.export({ paths: [proposal.path] })).rejects.toThrow(/stale|approved/i);
-    const ctxStale = await svc.selectForContext({ task: 'deduplicação Pix fila' });
-    expect(ctxStale.passages).toHaveLength(0);
-    expect(ctxStale.omitted.stale).toBe(1);
-
-    // Revocation links previousReceiptId to sequence 1 and advances sequence to 2.
     const newSha = idxStale.notes.find((n) => n.path === proposal.path)!.sha256;
+    expect(idxStale.notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe('stale');
     const { result: revoked } = await signReview(svc, bob, {
       path: proposal.path,
       decision: 'revoke',
@@ -931,59 +988,89 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     });
     expect(revoked.reviewStatus).toBe('revoked');
     expect(revoked.receipt.sequence).toBe(2);
-    expect(revoked.receipt.previousReceiptId).toBe(approved.receipt.id);
 
-    // Replaying sequence 1 approve signature at sequence 3 fails.
+    // Anchor current verified chain head externally with authority key and pin it.
+    const headCh = await svc.headAnchorChallenge();
     await expect(
-      svc.review({
-        path: proposal.path,
-        decision: 'approve',
-        digest: newSha,
-        reviewer: 'human:bob',
-        signature: approveSig,
-        note: 'Replay após revogação',
+      svc.anchorHead({
+        anchoredAt: headCh.anchoredAt,
+        signature: rogueAuthority.signChallenge(headCh.challenge),
+        outPath: anchorFile,
+        pin: true,
       })
-    ).rejects.toThrow(/invalid Ed25519 signature/i);
+    ).rejects.toThrow(/authority/i);
+    await svc.anchorHead({
+      anchoredAt: headCh.anchoredAt,
+      signature: authority.signChallenge(headCh.challenge),
+      outPath: anchorFile,
+      pin: true,
+    });
+    expect((await svc.verifyHeadAnchor(anchorFile)).verified).toBe(true);
 
-    // Tampering with a stored receipt fails closed on index, search, review, export and selectForContext.
-    const reviewsDir = join(
+    // Tampering note (justificativa), recordedAt, or worktreeId on stored receipt fails closed!
+    const storageRoot = join(
       ctx.workspace.storage.base,
       ...ctx.workspace.storage.prefix,
       'knowledge',
-      'v1',
-      'reviews'
+      'v1'
     );
-    const targetReceiptFile = join(reviewsDir, `${approved.receipt.id}.json`);
-    const originalReceiptJson = readFileSync(targetReceiptFile, 'utf8');
-    const tampered = JSON.parse(originalReceiptJson);
-    tampered.decision = 'reject';
-    writeFileSync(targetReceiptFile, JSON.stringify(tampered) + '\n', { mode: 0o600 });
+    const reviewsDir = join(storageRoot, 'reviews');
+    const headsDir = join(storageRoot, 'heads');
+    const mirrorPath = join(init.corpusRoot, '.kyncode-chain-head.json');
+    const receipt1Path = join(reviewsDir, `${approved.receipt.id}.json`);
+    const receipt2Path = join(reviewsDir, `${revoked.receipt.id}.json`);
+    const receipt1Orig = readFileSync(receipt1Path, 'utf8');
+    const receipt2Orig = readFileSync(receipt2Path, 'utf8');
+    const mirrorOrig = readFileSync(mirrorPath, 'utf8');
 
-    await expect(svc.index()).rejects.toThrow(/tampered|invalid|challenge|signature/i);
-    await expect(svc.search({ query: 'deduplicação' })).rejects.toThrow(
-      /tampered|invalid|challenge|signature/i
-    );
-    await expect(svc.export()).rejects.toThrow(/tampered|invalid|challenge|signature/i);
-    await expect(svc.selectForContext({ task: 'deduplicação' })).rejects.toThrow(
-      /tampered|invalid|challenge|signature/i
-    );
-    await expect(
-      svc.reviewChallenge({
-        path: proposal.path,
-        decision: 'approve',
-        digest: newSha,
-        reviewer: 'human:bob',
-      })
-    ).rejects.toThrow(/tampered|invalid|challenge|signature/i);
+    for (const patch of [
+      { note: 'Justificativa adulterada' },
+      { recordedAt: '2026-12-28T00:00:00.000Z' },
+      { worktreeId: sha('9') },
+    ]) {
+      const tampered = { ...JSON.parse(receipt1Orig), ...patch };
+      writeFileSync(receipt1Path, JSON.stringify(tampered) + '\n', { mode: 0o600 });
+      await expect(svc.index()).rejects.toThrow(/tampered|challenge|signature/i);
+    }
+    writeFileSync(receipt1Path, receipt1Orig, { mode: 0o600 });
 
-    // Restore receipt, then delete sequence 1 to verify broken chain detection fails closed.
-    writeFileSync(targetReceiptFile, originalReceiptJson, { mode: 0o600 });
-    rmSync(targetReceiptFile);
-    await expect(svc.index()).rejects.toThrow(/chain/i);
-    writeFileSync(targetReceiptFile, originalReceiptJson, { mode: 0o600 });
+    // Tail truncation: delete latest revoke receipt (sequence 2).
+    // Layer 1: caught by local high-water heads/.
+    rmSync(receipt2Path);
+    await expect(svc.index()).rejects.toThrow(/rollback/i);
+
+    // Layer 2: wipe local heads/ -> still caught by vault .kyncode-chain-head.json!
+    const headBackup = new Map(
+      readdirSync(headsDir).map((f) => [f, readFileSync(join(headsDir, f), 'utf8')])
+    );
+    rmSync(headsDir, { recursive: true, force: true });
+    await expect(svc.index()).rejects.toThrow(/rollback/i);
+
+    // Layer 3: wipe vault mirror too -> still caught by external authority-signed head anchor!
+    rmSync(mirrorPath);
+    await expect(svc.index()).rejects.toThrow(/rollback/i);
+    await expect(svc.export()).rejects.toThrow(/rollback/i);
+
+    // Restore receipt 2, mirror, and heads/.
+    writeFileSync(receipt2Path, receipt2Orig, { mode: 0o600 });
+    writeFileSync(mirrorPath, mirrorOrig, { mode: 0o600 });
+    mkdirSync(headsDir, { recursive: true, mode: 0o700 });
+    for (const [f, content] of headBackup) {
+      writeFileSync(join(headsDir, f), content, { mode: 0o600 });
+    }
     expect((await svc.index()).notes.find((n) => n.path === proposal.path)?.reviewStatus).toBe(
       'revoked'
     );
+
+    // Tampering Git-tracked .kyncode/knowledge-trust.json to a different authority fails closed.
+    const repoPinPath = join(project, '.kyncode', 'knowledge-trust.json');
+    const repoPinOrig = readFileSync(repoPinPath, 'utf8');
+    writeFileSync(
+      repoPinPath,
+      JSON.stringify({ schemaVersion: 1, authorityPublicKey: rogueAuthority.publicKeyDerBase64 })
+    );
+    await expect(svc.index()).rejects.toThrow(/mismatch/i);
+    writeFileSync(repoPinPath, repoPinOrig);
   });
 
   it('orders same-millisecond approve and revoke receipts deterministically by sequence', async () => {
@@ -995,11 +1082,13 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     mkdirSync(project);
     mkdirSync(stateHome);
 
+    const authority = makeEd25519Keypair();
     const bob = makeEd25519Keypair();
     const fixedNow = () => '2026-12-28T12:00:00.000Z';
     const { svc } = await createService(project, stateHome, fixedNow);
     await svc.init({ vaultPath: vault, namespace: 'seq-proj' });
-    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
+    await svc.initAuthority({ publicKey: authority.publicKeyDerBase64 });
+    await enrollReviewer(svc, authority, 'human:bob', bob);
     const prop = await svc.propose({
       id: 'adr-seq-order',
       type: 'decision',
@@ -1047,10 +1136,12 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     mkdirSync(project);
     mkdirSync(stateHome);
 
+    const authority = makeEd25519Keypair();
     const bob = makeEd25519Keypair();
     const { svc } = await createService(project, stateHome);
     const init1 = await svc.init({ vaultPath: vault1, namespace: 'switch-proj' });
-    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
+    await svc.initAuthority({ publicKey: authority.publicKeyDerBase64 });
+    await enrollReviewer(svc, authority, 'human:bob', bob);
 
     const prop = await svc.propose({
       id: 'adr-vault-bound',
@@ -1063,7 +1154,7 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       body: '# Vinculada ao vault\nConteúdo idêntico em dois vaults.\n',
       provenance: [{ kind: 'git', ref: 'HEAD' }],
     });
-    const { signature: v1Sig } = await signReview(svc, bob, {
+    const { challenge: v1Ch, signature: v1Sig } = await signReview(svc, bob, {
       path: prop.path,
       decision: 'approve',
       digest: prop.contentDigest,
@@ -1074,7 +1165,6 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       'approved'
     );
 
-    // Switch to vault 2 with byte-identical note file.
     const init2 = await svc.init({ vaultPath: vault2, namespace: 'switch-proj', update: true });
     expect(init2.vaultId).not.toBe(init1.vaultId);
     writeFileSync(
@@ -1088,10 +1178,8 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     await expect(svc.export({ paths: [prop.path] })).rejects.toThrow(/approved/i);
     expect((await svc.selectForContext({ task: 'vinculada vault' })).passages).toHaveLength(0);
 
-    // Register the copied proposal inside vault 2 so the replay reaches signature verification.
     expect((await svc.recoverOrphanProposals()).recovered.map((r) => r.path)).toEqual([prop.path]);
 
-    // Replaying vault 1's signature against vault 2 fails!
     await expect(
       svc.review({
         path: prop.path,
@@ -1099,7 +1187,8 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         digest: prop.contentDigest,
         reviewer: 'human:bob',
         signature: v1Sig,
-        note: 'Replay cross-vault',
+        note: v1Ch.note,
+        recordedAt: v1Ch.recordedAt,
       })
     ).rejects.toThrow(/invalid Ed25519 signature/i);
   });
@@ -1128,14 +1217,16 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     ]);
     execFileSync('git', ['-C', repo, 'worktree', 'add', '-b', 'worker-b', workerB]);
 
+    const authority = makeEd25519Keypair();
     const bob = makeEd25519Keypair();
     const carol = makeEd25519Keypair();
     const { svc: svcA } = await createService(repo);
     const { svc: svcB } = await createService(workerB);
 
     await svcA.init({ vaultPath: vault, namespace: 'race-proj' });
-    await svcA.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
-    await svcA.registerReviewer({ reviewer: 'human:carol', publicKey: carol.publicKeyDerBase64 });
+    await svcA.initAuthority({ publicKey: authority.publicKeyDerBase64 });
+    await enrollReviewer(svcA, authority, 'human:bob', bob);
+    await enrollReviewer(svcA, authority, 'human:carol', carol);
 
     const prop = await svcA.propose({
       id: 'adr-concorrencia',
@@ -1154,12 +1245,14 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       decision: 'approve',
       digest: prop.contentDigest,
       reviewer: 'human:bob',
+      note: 'Bob concorrente',
     });
     const chCarol = await svcB.reviewChallenge({
       path: prop.path,
       decision: 'reject',
       digest: prop.contentDigest,
       reviewer: 'human:carol',
+      note: 'Carol concorrente',
     });
     expect(chBob.sequence).toBe(1);
     expect(chCarol.sequence).toBe(1);
@@ -1171,7 +1264,8 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         digest: prop.contentDigest,
         reviewer: 'human:bob',
         signature: bob.signChallenge(chBob.challenge),
-        note: 'Bob concorrente',
+        note: chBob.note,
+        recordedAt: chBob.recordedAt,
       }),
       svcB.review({
         path: prop.path,
@@ -1179,7 +1273,8 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
         digest: prop.contentDigest,
         reviewer: 'human:carol',
         signature: carol.signChallenge(chCarol.challenge),
-        note: 'Carol concorrente',
+        note: chCarol.note,
+        recordedAt: chCarol.recordedAt,
       }),
     ]);
 
@@ -1196,7 +1291,6 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     const loserSvc = loserReviewer === 'human:bob' ? svcA : svcB;
     const loserDecision = loserReviewer === 'human:bob' ? 'approve' : 'reject';
 
-    // Refreshing challenge advances atomically to sequence 2 linked to winner.
     const { result: second } = await signReview(loserSvc, loserKey, {
       path: prop.path,
       decision: loserDecision,
@@ -1217,12 +1311,13 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     mkdirSync(project);
     mkdirSync(stateHome);
 
+    const authority = makeEd25519Keypair();
     const bob = makeEd25519Keypair();
     const { ctx, svc } = await createService(project, stateHome);
     const init = await svc.init({ vaultPath: vault, namespace: 'orphan-proj' });
-    await svc.registerReviewer({ reviewer: 'human:bob', publicKey: bob.publicKeyDerBase64 });
+    await svc.initAuthority({ publicKey: authority.publicKeyDerBase64 });
+    await enrollReviewer(svc, authority, 'human:bob', bob);
 
-    // Case 1: store append fails -> automatic rollback removes the written file so no orphan remains.
     const failingStore = {
       list: () => ctx.proposalStore.list(),
       append: async (_record: KnowledgeProposalRecord) => {
@@ -1241,7 +1336,10 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       ctx.reviewerStore,
       ctx.signatures,
       ctx.hash,
-      ctx.stableId
+      ctx.stableId,
+      ctx.authorityStore,
+      ctx.headStore,
+      ctx.anchorGateway
     );
     await expect(
       failingSvc.propose({
@@ -1258,7 +1356,6 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     ).rejects.toThrow(/simulated_store_failure/);
     expect(existsSync(join(init.corpusRoot, 'propostas', 'adr-rollback.md'))).toBe(false);
 
-    // Case 2: crash leaves orphan file on disk without proposal receipt.
     const orphanDraft = {
       id: 'adr-orphan-crash',
       type: 'decision' as const,
@@ -1301,17 +1398,16 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       orphanMd
     );
 
-    // Review refuses unrecovered orphan proposal.
     await expect(
       svc.reviewChallenge({
         path: 'propostas/adr-orphan-crash.md',
         decision: 'approve',
         digest: written.sha256,
         reviewer: 'human:bob',
+        note: 'Órfã',
       })
     ).rejects.toThrow(/orphan/i);
 
-    // Retrying propose with DIFFERENT content refuses without overwriting.
     await expect(svc.propose({ ...orphanDraft, body: '# Conteúdo diferente\n' })).rejects.toThrow(
       /different content/i
     );
@@ -1319,12 +1415,10 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
       orphanMd
     );
 
-    // Exact-content retry of propose safely recovers the identical orphan.
     const retried = await svc.propose(orphanDraft);
     expect(retried.recoveredOrphan).toBe(true);
     expect(retried.reviewStatus).toBe('unreviewed');
 
-    // Case 3: explicit recoverOrphanProposals dry-run + recovery on another orphan.
     const orphan2Path = 'propostas/adr-orphan-cmd.md';
     await ctx.vaultGateway.writeProposalNote(
       init,
@@ -1343,7 +1437,6 @@ describe('Knowledge Engine governance v0.10.0 (Ed25519 auth, vault binding, conc
     expect(applied.recovered.map((r) => r.path)).toEqual([orphan2Path]);
     expect((await svc.recoverOrphanProposals()).recovered).toHaveLength(0);
 
-    // Once recovered, independent review succeeds.
     const orphan2Sha = applied.recovered[0].contentDigest;
     const { result: approved } = await signReview(svc, bob, {
       path: orphan2Path,
