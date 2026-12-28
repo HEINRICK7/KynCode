@@ -1,0 +1,98 @@
+# KynCode — Changelog
+
+## [Unreleased] — repository publication preparation
+
+- Bilingual project overview, documentation index and reproducible quickstart.
+- Updated architecture, contributor and security guidance; GitHub issue and PR templates.
+- Unified local/CI verification and complete preview packaging checks.
+- Original upstream MIT attribution and snapshot provenance documented.
+- Compatible dependency security updates resolving all 19 `npm audit` advisories (2 transitive production, 17 development) without breaking range changes.
+- Git history security review and documentation consistency fixes (`CONTRIBUTING*.md`, `README.md`, `docs/kyncode/orca.md`).
+
+## [0.8.0] - 2026-12-28
+
+### Added
+- Native agent runtime bindings, opt-in Claude Code and Codex hook configuration, bounded normalized tool checks and sanitized lifecycle/operation receipts.
+- Detached Ed25519 approval challenges for allowed commands and current delivery, verified against an independently supplied public key.
+- Correlation of preflight decisions with post-tool observations, optional strict runtime delivery enforcement, provider hook protection and dashboard/report integration.
+- Native runtime CLI fixture testing real signature validation, wrong key rejection, stale approvals, worktree/session refusal and delivery controls.
+
+### Boundaries
+- Hooks are generated for explicit review and installation; no runtime host is installed or tested automatically. This is not a sandbox or proof of full tool coverage.
+- Private reviewer keys must remain outside agent access; local storage is not tamper-proof.
+
+## [0.7.0] - 2026-12-28
+
+### Added
+- Immutable agent contracts and strict project mode; contract-ready harness startup and completion.
+- Exact action preflight, snapshot-bound explicit approvals, scope/security checks of Git-visible changes and potential overlap detection across worktrees.
+- Cumulative measured usage records, token/cost limits, explicit delivery and design review with an evidence checklist.
+- Local contract history, project report and offline HTML dashboard.
+- Real Git/CLI integration scenario for scope, approvals, conflicts, budgets and delivery; no live Orca execution claim.
+
+### Changed
+- Harness context carries the contract and cooperative protocol.
+- Quality snapshots include control configuration. Revalidate pending deliveries when upgrading.
+
+## [0.6.0] - 2026-12-28
+
+- Insights históricos de qualidade/Harness, falhas recorrentes, métricas por perfil e cobertura explícita de uso.
+- Recibos locais de uso por tentativa encerrada; orçamento consultivo, sem coleta de provider.
+- Propostas determinísticas e revisões imutáveis por digest de evidências; nenhuma alteração de política automática.
+- Registry de metadados de skills/MCPs com proveniência, aprovação por digest e revogação; sem instalação ou execução.
+- Skills portáteis de governança e design, testes E2E de análise e registry.
+
+## [0.5.0] - 2026-12-28
+
+- Agent Harness: tentativas limitadas, prazo lógico, pausa/falha/retomada/cancelamento, histórico e proteção contra corrida.
+- Contexto da execução, checkpoint e spec; conclusão vinculada a qualidade atual, com diagnóstico de evidência obsoleta.
+- Probe e observação read-only da sessão Orca via CLI documentada, sem iniciar ou parar processos.
+- E2E Git/worktrees, subprocessos de qualidade e fixture do Orca.
+
+## [0.4.0] - 2026-12-28
+
+- Context Engine local: manifesto explícito, ranking BM25, passagens com linhas e SHA-256.
+- Comandos index e prepare, orçamento estimado sobre o prompt integral, políticas obrigatórias.
+- Perfis portáteis de agente, anexos explícitos de checkpoint e spec com validação de workflow.
+- Restrições de leitura, tripwire de credenciais e E2E entre worktrees, sem API externa.
+
+## [0.3.0] - 2026-12-28
+
+- Spec Engine com critérios associados a gates, histórico e estados derivados.
+- Quality Engine real, plano revisável, execução com timeout e saída limitada, evidências e snapshots Git.
+- Gate AST para dependências internas JavaScript/TypeScript.
+- Conclusão bloqueada por ausência, falha ou obsolescência de evidência.
+- Anexo de qualidade no resume, guard do validate legado e E2E CLI.
+
+## [0.2.0] - 2026-12-28
+
+- Adiciona Memory Engine local e handoff explícito por workflow.
+- Checkpoints imutáveis, escopo por clone/worktree, histórico e tratamento de divergências.
+- Resume packet com orçamento, governança e evidências relatadas.
+- E2E da CLI compilada entre dois Git worktrees.
+
+## [0.1.0] - 2026-12-28
+
+- Fundação KynCode: setup, context e doctor sem LLM; bridges não destrutivos.
+
+---
+
+Histórico upstream SophiaCode preservado abaixo (licença MIT).
+
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [1.0.0] - 2026-06-23
+
+### Added
+- Estrutura inicial do SophiaCode CLI com comandos flexíveis.
+- Módulo de varredura rápida de diretórios (`scanner`) ignorando caminhos desnecessários.
+- Módulo de análise estática local (`analyzer`) de tecnologias e imports de arquivos sem custo de API.
+- Orquestrador de IA compatível com Google Gemini, OpenAI e provedores locais rodando no Ollama.
+- Geração automatizada de pontes na raiz do projeto (`CLAUDE.md` e `AGENTS.md`) para redirecionamento.
+- Suíte completa de testes automatizados com Vitest.
+- Arquitetura de CI/CD rigorosa para testes e publicação automatizada via GitHub Actions.

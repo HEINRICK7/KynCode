@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "entries": [
+    {
+      "id": "kyncode-governance",
+      "kind": "skill",
+      "description": "Governance, context, handoff and acceptance workflow",
+      "enabled": true,
+      "capabilities": ["review project policy", "plan quality verification"],
+      "source": {"kind": "local", "path": "skills/kyncode-governance/SKILL.md"}
+    },
+    {
+      "id": "kyncode-design-review",
+      "kind": "skill",
+      "description": "Review UI consistency, accessibility and behavior with actual evidence",
+      "enabled": true,
+      "capabilities": ["inspect UI evidence", "propose reviewed design corrections"],
+      "source": {"kind": "local", "path": "skills/kyncode-design-review/SKILL.md"}
+    }
+  ]
+}

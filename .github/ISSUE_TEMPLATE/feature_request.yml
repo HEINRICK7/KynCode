@@ -1,0 +1,23 @@
+name: Feature request
+description: Propose a concrete workflow improvement
+title: "feat: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or agent workflow
+      description: What is difficult today? Who is affected?
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected behavior and acceptance criteria
+      description: Describe outcomes that could be tested.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives and boundaries
+      description: Explain whether the feature belongs in KynCode or the existing agent runner.

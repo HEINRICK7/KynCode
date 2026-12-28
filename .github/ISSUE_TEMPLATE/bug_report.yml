@@ -1,0 +1,34 @@
+name: Bug report
+description: Report a reproducible KynCode behavior problem
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: For sensitive vulnerabilities, follow SECURITY.md instead. Do not include credentials, raw agent conversations or private project data.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: KynCode version, Node.js version, OS, and Orca/agent version if applicable.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Minimal commands and safe example input.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include sanitized errors or exit codes if relevant.
+    validations:
+      required: true
