@@ -109,3 +109,7 @@ GitHub Actions está configurado para verificar PRs e pushes em `main`. A embala
 ## Licença e origem
 
 MIT. Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.com/DI3G0Amador/sophiaCode), a partir do snapshot verificado [`2c07fa4`](https://github.com/DI3G0Amador/sophiaCode/tree/2c07fa4a3fb9840f59522611aec35eeee1f09adf). Mantemos a licença, atribuição e comandos legados. Leia [NOTICE](NOTICE.md) e [LICENSE](LICENSE).
+
+## Continuidade para agentes
+
+Consulte o [guia de continuidade e evolução](GUIA_PARA_AGENTE.md) para entender a arquitetura, os guardrails, a validação e a proposta de Knowledge Engine com Obsidian.
