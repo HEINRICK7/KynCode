@@ -49,7 +49,8 @@ Agentes podem consultar registry list para conhecer as fontes revisadas. Antes d
 
 ## Skills incluídas
 
+- `skills/kyncode/SKILL.md`: skill universal de descoberta da CLI (`kyn --version`, `kyn --help`), inicialização de sessão, fluxos antes/durante/depois, exemplos JSON (`examples.md`), catálogo de comandos (`reference.md`), permissões/aprovações humanas e detecção opcional do Project Explorer (`v0.12.0+`).
 - `skills/kyncode-governance/SKILL.md`: política, contexto, checkpoint e qualidade.
 - `skills/kyncode-design-review/SKILL.md`: consistência visual, acessibilidade, fluxos e separação de camadas com evidência real.
 
-São documentos portáteis para revisão, **não** skills instaladas automaticamente. A aprovação não torna uma regra de design obrigatória: a política existente permanece a autoridade revisada.
+São documentos portáteis para revisão, **não** skills instaladas automaticamente. Para descoberta automática entre projetos locais em clientes compatíveis com `~/.agents/skills/`, o operador pode copiar explicitamente `skills/kyncode/` para `~/.agents/skills/kyncode/`. A aprovação ou cópia não concede permissões automáticas de execução nem torna regras de design obrigatórias: a política existente permanece a autoridade revisada.
