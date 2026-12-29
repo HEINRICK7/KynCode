@@ -2,7 +2,7 @@
 import { validateId, validateWorkflow } from '../memory/checkpoint.js';
 import { assertContextText } from '../context/retrieval.js';
 
-type Agent = 'generic' | 'codex' | 'claude' | 'opencode' | 'orca';
+type Agent = 'generic' | 'codex' | 'claude' | 'kiro' | 'antigravity' | 'opencode' | 'orca';
 type Status = 'running' | 'paused' | 'failed' | 'completed' | 'cancelled';
 type Start = {
   specId: string;
@@ -107,7 +107,7 @@ function optionalId(value: unknown): string | null {
 function agent(value: unknown): Agent {
   if (
     typeof value !== 'string' ||
-    !['generic', 'codex', 'claude', 'opencode', 'orca'].includes(value)
+    !['generic', 'codex', 'claude', 'kiro', 'antigravity', 'opencode', 'orca'].includes(value)
   )
     throw new Error('Unknown agent profile.');
   return value as Agent;

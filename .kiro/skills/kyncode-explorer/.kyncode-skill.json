@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "managedBy": "kyncode",
+  "skillId": "kyncode-explorer",
+  "target": "kiro",
+  "kyncodeVersion": "0.12.0",
+  "files": {
+    "SKILL.md": "11cfca069f993e9c7936b213c4d678d3322d7a43eb02f342b15266c5f9741210"
+  }
+}

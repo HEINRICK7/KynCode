@@ -15,7 +15,7 @@ Agent runners manage sessions and tools. KynCode provides the project-level cont
 
 | Capability | What it provides |
 | --- | --- |
-| Governance | Versioned project rules and non-destructive `AGENTS.md` / `CLAUDE.md` bridges |
+| Governance | Versioned project rules and non-destructive `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.kiro/steering/kyncode.md` bridges plus adapted reusable skills |
 | Context | Task-specific retrieval with source lines, relevance, digests and estimated token budgets |
 | Memory | Immutable, scoped checkpoints and handoffs shared across worktrees of one Git clone |
 | Specifications | Explicit acceptance criteria connected to configured quality gates |

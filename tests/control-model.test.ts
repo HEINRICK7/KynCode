@@ -53,6 +53,31 @@ describe('agent contract policy', () => {
     expect(decide(policy, validateAction({ kind: 'read', target: 'src/.env', args: [] }))).toBe(
       'deny'
     );
+    const widePolicy = validatePolicy({
+      ...policy,
+      writes: [
+        'AGENTS.md',
+        'CLAUDE.md',
+        'GEMINI.md',
+        '.kiro/**',
+        '.agents/**',
+        '.agent/**',
+        '.gemini/**',
+      ],
+    });
+    for (const protectedPath of [
+      'AGENTS.md',
+      'CLAUDE.md',
+      'GEMINI.md',
+      '.kiro/steering/kyncode.md',
+      '.agents/skills/kyncode/SKILL.md',
+      '.agent/skills/kyncode/SKILL.md',
+      '.gemini/config/hooks.json',
+    ]) {
+      expect(
+        decide(widePolicy, validateAction({ kind: 'write', target: protectedPath, args: [] }))
+      ).toBe('deny');
+    }
     expect(() => validateAction({ kind: 'read', target: 'src/../secret', args: [] })).toThrow();
     expect(() => validateAction({ kind: 'write', target: '.git/config', args: [] })).toThrow();
   });

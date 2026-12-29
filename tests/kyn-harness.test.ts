@@ -107,6 +107,12 @@ describe('Harness lifecycle', () => {
     expect(() =>
       validateHarnessEvent({ ...start, data: { ...start.data, maxAttempts: 0 } })
     ).toThrow();
+    expect(validateHarnessEvent({ ...start, data: { ...start.data, agent: 'kiro' } }).type).toBe(
+      'started'
+    );
+    expect(
+      validateHarnessEvent({ ...start, data: { ...start.data, agent: 'antigravity' } }).type
+    ).toBe('started');
   });
 });
 

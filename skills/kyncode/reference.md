@@ -1,17 +1,17 @@
 # KynCode CLI — Reference by Purpose
 
-Verified against `kyn <group> --help` (`v0.11.0`) and the Project Explorer specification (`v0.12.0+`). Always confirm flags in the active environment with `kyn <group> --help`.
+Verified against `kyn <group> --help` (`v0.12.0+` with official agent integrations). Always confirm flags in the active environment with `kyn <group> --help`.
 
 Most commands accept `--project <path>` (Git worktree root) and `--input <file|->` (`-` reads JSON from stdin).
 
-## 1. Governance & Context
+## 1. Governance, Integrations & Context
 
 ```bash
-kyn setup [--project <path>]
-kyn doctor [--project <path>]
+kyn setup [--agents all|codex,claude,kiro,antigravity] [--scope project|user|all] [--no-skills] [--adopt-skills] [--project <path>]
+kyn doctor [--agents all|codex,claude,kiro,antigravity] [--scope project|user|all] [--skip-cli] [--project <path>]
 kyn context [--max-chars 24000] [--json] [--project <path>]
 kyn index [--project <path>]
-kyn prepare --task "<text>" [--agent generic|codex|claude|opencode|orca] [--max-tokens 4000] \
+kyn prepare --task "<text>" [--agent generic|codex|claude|kiro|antigravity|opencode|orca] [--max-tokens 4000] \
   [--global-policy <path>] [--checkpoint <id>] [--spec <id>] \
   [--include-knowledge] [--max-knowledge-results 3] [--json] [--project <path>]
 ```
@@ -90,6 +90,8 @@ kyn runtime approve <requestId> --signature <sig.bin> [--project <path>]
 kyn runtime report [--project <path>]
 kyn runtime history <bindingId> [--project <path>]
 ```
+
+`kyn runtime bind` currently supports `--provider claude|codex` only (Kiro and Antigravity use cooperative contracts and host permissions). Never overwrite existing host hooks or enable bypass flags.
 
 ## 7. Knowledge Engine (Obsidian Markdown vault, `v0.10.1+`)
 
