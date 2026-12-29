@@ -2,6 +2,14 @@
   "schemaVersion": 1,
   "entries": [
     {
+      "id": "kyncode",
+      "kind": "skill",
+      "description": "Universal CLI discovery, version detection, governance workflow and JSON examples for any terminal-capable coding agent",
+      "enabled": true,
+      "capabilities": ["discover kyn cli commands", "guide governed workflows"],
+      "source": {"kind": "local", "path": "skills/kyncode/SKILL.md"}
+    },
+    {
       "id": "kyncode-governance",
       "kind": "skill",
       "description": "Governance, context, handoff and acceptance workflow",
