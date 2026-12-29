@@ -117,7 +117,17 @@ Ver [Agent Control](control.md).
 Ver [Native Runtime](runtime.md).
 
 ## Próxima fase: 9 — Uso diário e medição em projetos reais
-Consolidado o núcleo até a `v0.11.0` (Governance, Context, Memory, Quality, Harness, Learning com autoridade compartilhada Ed25519, Agent Control, Native Runtime, Knowledge Engine endurecido e Intelligence Engine), a prioridade deixa de ser adicionar novos módulos e passa a ser **usar o KynCode diariamente em projetos reais** (como **NaConta**, **Plantoo** e **Visada Insights**), medindo redução real de retrabalho, erros recorrentes, consumo de contexto e violações arquiteturais, além de validar isolamento de chaves no sistema operacional e hooks nativos do Claude Code/Codex.
+Consolidado o núcleo até a `v0.12.0` (Governance, Context, Memory, Quality, Harness, Learning com autoridade compartilhada Ed25519, Agent Control, Native Runtime, Knowledge Engine endurecido, Intelligence Engine e Project Explorer visual offline), a prioridade deixa de ser adicionar novos módulos e passa a ser **usar o KynCode diariamente em projetos reais** (como **NaConta**, **Plantoo** e **Visada Insights**), medindo redução real de retrabalho, erros recorrentes, consumo de contexto e violações arquiteturais, além de validar isolamento de chaves no sistema operacional e hooks nativos do Claude Code/Codex.
+
+## Project Explorer (v0.12.0)
+- [x] Scanner AST read-only para JS/TS (imports, símbolos incluindo `export const`, HTTP, DB, Queue, SDK, testes) e descoberta de manifests de outras stacks (`kyn arch scan`).
+- [x] Grafos semânticos (`.kyncode/arch.graph.json`), workflows ponta a ponta (`.kyncode/arch.workflows.json`), propostas planejadas (`.kyncode/arch.proposals/`) e layouts manuais pinados (`.kyncode/arch.layout.json`).
+- [x] Verificação determinística de divergências (`kyn arch verify`, `kyn workflow verify`) retornando exit `1` em arquivos/símbolos ausentes ou notas obsoletas, diferenciando arestas indiretas (`unverified_edge`).
+- [x] Layout automático determinístico via `elkjs` (`EPL-2.0 OR GPL-3.0-or-later`) **somente em Node.js** e interface React 19 + `@xyflow/react` (MIT) embutida em HTML offline sem CDN (`kyn control dashboard --out|--proposal`) ou servidor local somente leitura (`--serve`, `127.0.0.1`).
+- [x] Três modos (`Atual`, `Planejado`, `Comparação`), cinco visões (`Arquitetura`, `Workflows`, `Impacto`, `Qualidade`, `Conhecimento`), explicações `Negócio`/`Técnico`, `DetailDrawer`, opacidade de notas privadas e validação real no KynCode + Chromium headless.
+- [ ] Adoção cotidiana em **NaConta**, **Plantoo** e **Visada Insights** com evolução guiada apenas por necessidades reais de uso.
+
+Ver [Project Explorer](explorer.md).
 
 ## Knowledge Engine e Intelligence Engine (v0.9–v0.11.0)
 - [x] Configuração explícita de vault Markdown/Obsidian fora do Git (`kyn knowledge init`), sem sobrescrever notas existentes.

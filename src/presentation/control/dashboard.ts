@@ -1,11 +1,74 @@
-import type { RuntimeService } from '../../application/runtime/service.js';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ControlService } from '../../application/control/service.js';
+import type { RuntimeService } from '../../application/runtime/service.js';
+import type { ExplorerSnapshot } from '../../domain/explorer/model.js';
+
 type Report = Awaited<ReturnType<ControlService['report']>>;
+
 const esc = (v: unknown) =>
   String(v ?? '—').replace(
     /[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!
   );
+
+function escapeJsonForInlineScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function loadExplorerAssets(): { js: string; css: string } | null {
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const uiDir = join(here, '..', '..', 'explorer-ui');
+    return {
+      js: readFileSync(join(uiDir, 'bundle.js'), 'utf8'),
+      css: readFileSync(join(uiDir, 'bundle.css'), 'utf8'),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function renderExplorerDashboard(snapshot: ExplorerSnapshot): string {
+  const assets = loadExplorerAssets();
+  const safeJson = escapeJsonForInlineScript(snapshot);
+  const projectEsc = esc(snapshot.project);
+
+  if (!assets) {
+    const control = snapshot.control as Report;
+    const runtime = snapshot.runtime as Awaited<ReturnType<RuntimeService['report']>>;
+    return renderDashboard(control, runtime);
+  }
+
+  // Fallback semantic headings keep plain HTML greps ("Agent control", "Native runtime") working
+  // even without JavaScript execution; React mounts cleanly inside #kyncode-explorer-root.
+  const controlSummary = snapshot.control as Report;
+  const runtimeSummary = snapshot.runtime as Awaited<ReturnType<RuntimeService['report']>>;
+  const fallbackMarkup = `<div class="fallback-only" style="padding:24px;font-family:system-ui,sans-serif"><h1>Agent control</h1><p>${projectEsc} · ${esc(controlSummary.total)} contracts</p><h2>Native runtime</h2><p>${esc(runtimeSummary.bindings.length)} bindings</p></div>`;
+
+  return `<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src ${snapshot.liveMode ? "'self'" : "'none'"};">
+<title>KynCode Project Explorer · ${projectEsc}</title>
+<style>${assets.css.replace(/<\/style/gi, '<\\/style')}</style>
+</head>
+<body>
+<div id="kyncode-explorer-root">${fallbackMarkup}</div>
+<script>window.__KYNCODE_EXPLORER_DATA__ = ${safeJson};</script>
+<script>${assets.js.replace(/<\/script/gi, '<\\/script')}</script>
+</body>
+</html>`;
+}
+
 export function renderDashboard(
   report: Report,
   runtime?: Awaited<ReturnType<RuntimeService['report']>>

@@ -1,6 +1,6 @@
 {
   "name": "kyncode",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "main": "dist/index.js",
   "type": "module",
   "bin": {
@@ -22,12 +22,12 @@
     "docs"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-explorer-ui.mjs",
     "prepare": "npm run build",
-    "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\"",
-    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\"",
-    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\"",
-    "typecheck": "tsc --noEmit",
+    "format:check": "prettier --check \"src/**/*.ts\" \"tests/**/*.ts\" \"ui/explorer/**/*.{ts,tsx}\"",
+    "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\" \"ui/explorer/**/*.{ts,tsx}\"",
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" \"ui/explorer/**/*.{ts,tsx}\"",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.ui.json --noEmit",
     "test": "vitest tests/",
     "test:run": "vitest run tests/",
     "test:memory:e2e": "node scripts/smoke-memory.mjs",
@@ -35,11 +35,12 @@
     "test:context:e2e": "node scripts/smoke-context.mjs",
     "test:harness:e2e": "node scripts/smoke-harness.mjs",
     "test:learning:e2e": "node scripts/smoke-learning.mjs",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e && npm run test:runtime:e2e && npm run test:knowledge:e2e && npm run test:intelligence:e2e",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e && npm run test:runtime:e2e && npm run test:knowledge:e2e && npm run test:intelligence:e2e && npm run test:explorer:e2e",
     "test:control:e2e": "node scripts/smoke-control.mjs",
     "test:runtime:e2e": "node scripts/smoke-runtime.mjs",
     "test:knowledge:e2e": "node scripts/smoke-knowledge.mjs",
-    "test:intelligence:e2e": "node scripts/smoke-intelligence.mjs"
+    "test:intelligence:e2e": "node scripts/smoke-intelligence.mjs",
+    "test:explorer:e2e": "node scripts/smoke-explorer.mjs"
   },
   "keywords": [
     "agent-harness",
@@ -56,16 +57,23 @@
   "dependencies": {
     "@clack/prompts": "^1.6.0",
     "@google/genai": "^2.9.0",
+    "@xyflow/react": "^13.1.0",
     "commander": "^15.0.0",
     "dotenv": "^17.4.2",
+    "elkjs": "^0.12.2",
     "fast-glob": "^3.3.3",
     "openai": "^6.44.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^6.0.3"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@typescript-eslint/eslint-plugin": "^8.62.0",
     "@typescript-eslint/parser": "^8.62.0",
+    "esbuild": "^0.28.2",
     "eslint": "^10.5.0",
     "prettier": "^3.8.4",
     "tsx": "^4.22.4",

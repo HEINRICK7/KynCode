@@ -1,9 +1,12 @@
+import { writeFile } from 'node:fs/promises';
 import type { Command } from 'commander';
+import { startExplorerLiveServer } from '../../infrastructure/explorer/live-server.js';
+import { connectExplorer } from '../../infrastructure/explorer/workspace.js';
 import { connectRuntime } from '../../infrastructure/runtime/workspace.js';
 import { connectControl } from '../../infrastructure/control/workspace.js';
 import { connectHarness } from '../../infrastructure/harness/workspace.js';
 import { readJsonInput } from '../shared/json-input.js';
-import { renderDashboard } from './dashboard.js';
+import { renderExplorerDashboard } from './dashboard.js';
 const output = (v: unknown) => console.log(JSON.stringify(v, null, 2));
 export function registerControlCommands(program: Command) {
   const group = program
@@ -118,13 +121,33 @@ export function registerControlCommands(program: Command) {
     })
   );
   project(
-    control.command('dashboard').description('Print an offline HTML snapshot to stdout')
-  ).action(async ({ project }) => {
-    process.stdout.write(
-      renderDashboard(
-        await (await connectControl(project)).report(),
-        await (await connectRuntime(project)).report()
+    control
+      .command('dashboard')
+      .description(
+        'Render the offline interactive Project Explorer HTML snapshot (or serve locally read-only)'
       )
-    );
+      .option('--out <file>', 'Write offline HTML snapshot to a file instead of stdout')
+      .option('--proposal <id>', 'Select a planned architecture proposal for comparison')
+      .option('--serve', 'Optional read-only live refresh server bound strictly to 127.0.0.1')
+      .option('--port <number>', 'Port for --serve', '4310')
+  ).action(async ({ project, out, proposal, serve, port }) => {
+    const explorer = await connectExplorer(project);
+    if (serve) {
+      const started = await startExplorerLiveServer({
+        port: Number(port),
+        getSnapshot: () => explorer.buildSnapshot({ liveMode: true, proposalId: proposal }),
+        renderHtml: (snap) => renderExplorerDashboard(snap),
+      });
+      console.log(JSON.stringify({ mode: 'read-only-local-live', url: started.url }, null, 2));
+      return;
+    }
+    const snapshot = await explorer.buildSnapshot({ liveMode: false, proposalId: proposal });
+    const html = renderExplorerDashboard(snapshot);
+    if (out) {
+      await writeFile(out, html, 'utf8');
+      output({ written: true, path: out, bytes: Buffer.byteLength(html) });
+    } else {
+      process.stdout.write(html);
+    }
   });
 }

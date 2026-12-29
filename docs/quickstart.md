@@ -114,6 +114,26 @@ kyn knowledge audit
 
 See [Knowledge Engine](kyncode/knowledge.md), [Learning Engine](kyncode/learning.md) and [Intelligence Engine](kyncode/intelligence.md) for full contracts and local-environment limits.
 
-## 5. Next steps with an agent
+## 5. Project Explorer (v0.12.0)
+
+Map the repository, document functional workflows, propose planned changes, and inspect everything offline in React Flow (no CDN, no LLM):
+
+```bash
+kyn arch scan
+kyn arch apply --input arch.graph.json
+kyn workflow apply --input workflow.json
+kyn workflow list
+kyn workflow show my-flow --mode business
+kyn arch propose --input proposal.json
+kyn arch verify
+kyn workflow verify
+kyn control dashboard --proposal my-proposal --out explorer.html
+# Optional local read-only server bound strictly to 127.0.0.1
+kyn control dashboard --serve --port 4319 --proposal my-proposal
+```
+
+See [Project Explorer](kyncode/explorer.md) for data files, evidence levels, `elkjs` licensing boundaries, and scanner limits.
+
+## 6. Next steps with an agent
 
 In a real project, adapt the policy, scope and gates to your stack. Use [Orca integration](kyncode/orca.md), [Memory](kyncode/memory.md), [Harness](kyncode/harness.md), and [Quality](kyncode/quality.md) to coordinate work and recovery. Run `kyn --help` or `kyn quality --help` to explore the CLI.
