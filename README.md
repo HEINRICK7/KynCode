@@ -7,7 +7,7 @@ KynCode is a local-first agent harness for teams that already use Orca, Codex, C
 [Português (Brasil)](README.pt.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Development preview — v0.11.0.** The local CLI, worktree flows, hardened governed Knowledge Engine (`authority`, `reviewer`, `propose`, `review`, `head`, `export`, opt-in `prepare --include-knowledge`), shared-authority Ed25519 Learning reviews and evidence-based Intelligence Engine (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) are implemented and automatically tested. Next priority is daily adoption and empirical measurement in real projects (NaConta, Plantoo, Visada Insights); live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
+> **Development preview — v0.12.0.** The local CLI, worktree flows, hardened governed Knowledge Engine, shared-authority Ed25519 Learning reviews, evidence-based Intelligence Engine, and offline **Project Explorer** (`kyn arch`, `kyn workflow`, React Flow + Node-only `elkjs` dashboard) are implemented and automatically tested. Next priority is daily adoption and empirical measurement in real projects (NaConta, Plantoo, Visada Insights); live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
 
 ## Why KynCode?
 
@@ -25,6 +25,7 @@ Agent runners manage sessions and tools. KynCode provides the project-level cont
 | Native runtime | Claude/Codex hook adapters, detached Ed25519 command/delivery review, sanitized receipts |
 | Learning | Local historical metrics, evidence-linked proposals and reviewable skill/MCP metadata |
 | Knowledge | Governed Markdown/Obsidian vault indexing, search, proposals, human review receipts, export and opt-in context integration |
+| Project Explorer | Offline React Flow map of architecture, workflows, planned proposals, 3-way impact, quality and approved Obsidian decisions |
 
 ## How it fits together
 
@@ -89,6 +90,8 @@ Follow the [hands-on quickstart](docs/quickstart.md) to create a real specificat
 
 **New in 0.11:** [Intelligence Engine](docs/kyncode/intelligence.md) connects Quality, Harness, Agent Control and Knowledge Engine via `kyn learning correlate | metrics | promote | advise` and `kyn knowledge audit`, turning recurring verified failures into deduplicated, provenance-linked proposals for human Ed25519 review and preventive guidance — with zero LLMs, databases, auto-approval, policy edits or private-note leakage.
 
+**New in 0.12:** [Project Explorer](docs/kyncode/explorer.md) adds `kyn arch scan | apply | verify | propose | proposals | layout`, `kyn workflow list | show | apply | verify`, and an offline React Flow dashboard (`kyn control dashboard --out | --proposal | --serve`) with `Atual`/`Planejado`/`Comparação` modes, 5 views, `Negócio`/`Técnico` explanations, deterministic Node-only `elkjs` layout (`EPL-2.0 OR GPL-3.0-or-later`, see [NOTICE](NOTICE.md)), divergence checks, and pinned manual coordinates — zero CDN, zero workflow execution, zero private-note leakage.
+
 Every command supports help through `--help`. The [documentation index](docs/README.md) links to detailed contracts and examples.
 
 ## Project boundaries
@@ -117,4 +120,4 @@ MIT. KynCode builds on [SophiaCode](https://github.com/DI3G0Amador/sophiaCode) b
 
 ## Agent continuity
 
-See [GUIA_PARA_AGENTE.md](GUIA_PARA_AGENTE.md) (Portuguese) for the agent handoff guide, guardrails, verification baseline (`v0.11.0`) and real-project adoption guidance.
+See [GUIA_PARA_AGENTE.md](GUIA_PARA_AGENTE.md) (Portuguese) for the agent handoff guide, guardrails, verification baseline (`v0.12.0`) and real-project adoption guidance.

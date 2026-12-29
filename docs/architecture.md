@@ -30,7 +30,8 @@ src/
   core/             Inherited LLM, filesystem and orchestration modules
   index.ts          CLI composition and dispatch
 tests/              Vitest tests
-scripts/            Compiled CLI end-to-end scenarios
+scripts/            Compiled CLI end-to-end scenarios and UI build script
+ui/explorer/        React 19 + @xyflow/react browser UI sources (bundled offline to dist/explorer-ui/)
 docs/               Guides and engine contracts
 skills/             Portable, reviewable agent instructions
 .kyncode/           Versioned project policy and configuration
@@ -66,3 +67,7 @@ The governed Knowledge Engine spans `src/domain/knowledge/`, `src/application/kn
 ## Intelligence Engine (v0.11.0)
 
 The cumulative Intelligence Engine adds `src/domain/intelligence/`, `src/application/intelligence/`, `src/infrastructure/intelligence/` and `src/presentation/intelligence/`. It consumes read-only evidence histories from Quality, Harness, Agent Control (`ControlService.auditHistory()`), and Knowledge Engine via a **single consistent vault snapshot** (`KnowledgeService.snapshotForIntelligence()` verifying `sha256Text(content) === note.sha256 === receipt.contentDigest`) without duplicating storage or introducing LLMs/databases. Deterministic promotion records live under `intelligence/v1/promotions/` (`FileRecordRepository`) to deduplicate `kyn learning promote` proposals into `propostas/`. `kyn knowledge audit` validates provenance digests (including numeric-only hex strings preserved by `parseStringScalar`) against live repository files via `readSafeFile` without mutating notes, and `kyn learning advise` reuses Context Engine BM25 retrieval strictly over current approved `project` notes within the full formatted JSON budget. See [Intelligence Engine](kyncode/intelligence.md).
+
+## Project Explorer (v0.12.0)
+
+The read-only Project Explorer spans `src/domain/explorer/`, `src/application/explorer/`, `src/infrastructure/explorer/`, `src/presentation/explorer/`, and browser sources under `ui/explorer/`. Domain schemas and verification (`verifyArchGraph`, `verifyWorkflows`, `mergeLayoutPreservingPinned`, `computeImpact`) contain zero `node:*`, React, or `elkjs` imports. `LocalProjectScanner` extracts TS/JS AST symbols (including top-level `export const` declarations), imports, HTTP/DB/Queue/SDK calls, tests, and non-JS manifests without granting architectural authority (`authority: "none"`). `ElkLayoutEngine` runs unmodified `elkjs` (`EPL-2.0 OR GPL-3.0-or-later`) strictly inside Node.js and is never bundled into the browser HTML. `scripts/build-explorer-ui.mjs` compiles `ui/explorer/` with `jsx: 'automatic'` and `tsconfig.ui.json` into `dist/explorer-ui/bundle.{js,css}` (React 19 + `@xyflow/react`, MIT), inlined by `renderExplorerDashboard` into a single offline HTML file with zero CDN calls. Optional live viewing (`kyn control dashboard --serve`) binds strictly to `127.0.0.1` (`GET`/`HEAD` only, `405` on mutations, strict CSP, `Cache-Control: no-store`). Persistent explorer artifacts live in `.kyncode/arch.{graph,workflows,layout}.json` and `.kyncode/arch.proposals/`, while Git/worktree/contract/knowledge states are derived dynamically. See [Project Explorer](kyncode/explorer.md) and [NOTICE.md](../NOTICE.md).

@@ -1,5 +1,21 @@
 # KynCode — Changelog
 
+## [0.12.0] - 2026-12-28
+
+### Added
+- Read-only **Project Explorer** (`src/{domain,application,infrastructure,presentation}/explorer/`, `ui/explorer/`) to map architecture, end-to-end workflows, planned proposals, 3-way impact (`baseline × planned × current worktree`), quality evidence, and non-private Obsidian decisions without acting as an orchestrator or executing project code.
+- Persistent separated explorer files (`.kyncode/arch.{graph,workflows,layout}.json` and `.kyncode/arch.proposals/*.json`) with dynamic computation of Git/worktree/contract/knowledge status.
+- CLI commands: `kyn arch scan | apply | verify | propose | proposals | layout`, `kyn workflow list | show | apply | verify`, and extended `kyn control dashboard [--out] [--proposal] [--serve] [--port]`.
+- Offline React 19 + `@xyflow/react` (MIT) browser UI bundled via `scripts/build-explorer-ui.mjs` into `dist/explorer-ui/bundle.{js,css}` (~522KB) and inlined into a single HTML with zero CDN calls, featuring `Atual`/`Planejado`/`Comparação` modes, 5 views (`Arquitetura`, `Workflows`, `Impacto`, `Qualidade`, `Conhecimento`), `Negócio`/`Técnico` explanations, `DetailDrawer`, responsive wrapping topbar, and dirty-file listing in `Impacto`.
+- Deterministic layered layout via unmodified `elkjs@0.12.2` (`EPL-2.0 OR GPL-3.0-or-later`) executed strictly in Node.js (never bundled into the browser HTML), documented in `NOTICE.md`.
+- Optional local read-only `--serve` mode strictly bound to `127.0.0.1` (`GET`/`HEAD` only, `405` on mutations, strict CSP, `Cache-Control: no-store`).
+- Unit/integration tests (`tests/kyn-explorer.test.ts`), E2E smoke test (`scripts/smoke-explorer.mjs`) with automatic JSX runtime regression alarm, CI step, and [docs/kyncode/explorer.md](docs/kyncode/explorer.md).
+
+### Fixed
+- **AST `export const` symbol extraction (`src/infrastructure/explorer/scanner.ts`):** top-level variable declarations now check `VariableDeclarationList -> VariableStatement -> SourceFile` so exported constants are verified accurately.
+- **Browser bundle JSX transform (`scripts/build-explorer-ui.mjs`):** configured `jsx: 'automatic'` and `tsconfig.ui.json` after headless Chromium testing caught `ReferenceError: React is not defined` with classic JSX output.
+- **ELK spacing & responsive layout:** increased `nodeNodeBetweenLayers` (`132`), `spacing.nodeNode` (`60`), and default node height (`112`) so edge labels and cards never overlap, widened `.search-input` (`214px`), and enabled wrapping `.topbar` for narrow viewports.
+
 ## [0.11.0] - 2026-12-28
 
 ### Added

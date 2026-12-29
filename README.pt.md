@@ -7,7 +7,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 [English](README.md) · [Primeiros passos](docs/quickstart.md) · [Documentação](docs/README.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Prévia de desenvolvimento — v0.11.0.** A CLI, os fluxos entre worktrees, o Knowledge Engine endurecido (`authority`, `reviewer`, `propose`, `review`, `head`, `export`, `prepare --include-knowledge` opt-in), revisões Ed25519 de Learning sob a autoridade compartilhada e o Intelligence Engine baseado em evidências (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) estão implementados e testados automaticamente. A próxima prioridade é adoção diária e medição em projetos reais (NaConta, Plantoo, Visada Insights); a validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
+> **Prévia de desenvolvimento — v0.12.0.** A CLI, os fluxos entre worktrees, o Knowledge Engine endurecido, revisões Ed25519 de Learning sob autoridade compartilhada, o Intelligence Engine baseado em evidências e o **Project Explorer** offline (`kyn arch`, `kyn workflow`, dashboard React Flow + `elkjs` somente em Node.js) estão implementados e testados automaticamente. A próxima prioridade é adoção diária e medição em projetos reais (NaConta, Plantoo, Visada Insights); a validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
 
 ## O que o KynCode resolve?
 
@@ -23,6 +23,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 | Runtime nativo | Hooks de Claude/Codex, revisão Ed25519 de comandos e entrega, recibos sanitizados |
 | Aprendizado | Métricas históricas locais, propostas revisáveis e registro de skills/MCPs |
 | Conhecimento | Indexação, busca, propostas, revisão humana por digest, exportação e contexto opt-in em vaults Markdown/Obsidian |
+| Project Explorer | Mapa visual offline em React Flow com arquitetura, workflows, propostas planejadas, impacto em 3 vias, qualidade e decisões aprovadas |
 
 ## Como funciona
 
@@ -85,6 +86,8 @@ Revise a política e os arquivos gerados antes do commit no branch base. Os novo
 
 **Novo em 0.11:** [Intelligence Engine](docs/kyncode/intelligence.md) conecta Quality, Harness, Agent Control e Knowledge Engine via `kyn learning correlate | metrics | promote | advise` e `kyn knowledge audit`, transformando falhas recorrentes verificáveis em propostas deduplicadas com proveniência para revisão humana Ed25519 e orientação preventiva — sem LLM, banco de dados, autoaprovação, edição automática de políticas ou vazamento de notas privadas.
 
+**Novo em 0.12:** [Project Explorer](docs/kyncode/explorer.md) adiciona `kyn arch scan | apply | verify | propose | proposals | layout`, `kyn workflow list | show | apply | verify` e dashboard React Flow offline (`kyn control dashboard --out | --proposal | --serve`) com modos `Atual`/`Planejado`/`Comparação`, 5 visões, explicações `Negócio`/`Técnico`, layout determinístico `elkjs` somente em Node.js (`EPL-2.0 OR GPL-3.0-or-later`, ver [NOTICE](NOTICE.md)), detecção de divergências e coordenadas fixadas — sem CDN, sem execução de workflows e sem vazamento de notas privadas.
+
 Consulte `--help` em qualquer comando e o [índice de documentação](docs/README.md) para contratos e exemplos completos.
 
 ## Limites importantes
@@ -115,4 +118,4 @@ MIT. Derivado do [SophiaCode de Diego Amador e contribuidores](https://github.co
 
 ## Continuidade para agentes
 
-Consulte o [guia de continuidade e evolução](GUIA_PARA_AGENTE.md) para entender a arquitetura, os guardrails, a baseline `v0.11.0` e a próxima fase de adoção em projetos reais.
+Consulte o [guia de continuidade e evolução](GUIA_PARA_AGENTE.md) para entender a arquitetura, os guardrails, a baseline `v0.12.0` e a próxima fase de adoção em projetos reais.

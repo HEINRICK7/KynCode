@@ -1,6 +1,6 @@
 # KynCode — guia de continuidade para agentes de desenvolvimento
 
-**Base:** v0.11.0 | **Tipo de entrega:** documentação de continuidade e uso real
+**Base:** v0.12.0 | **Tipo de entrega:** documentação de continuidade e uso real
 **Repositório:** [HEINRICK7/KynCode](https://github.com/HEINRICK7/KynCode)
 **Idioma de colaboração:** português brasileiro.
 
@@ -60,7 +60,7 @@ Execute instalação e testes somente no ambiente autorizado e após avaliar scr
 
 Na primeira interação, informe ao operador: versão/commit, tarefa recebida, riscos, fontes lidas, estado de testes, escopo proposto e próximos passos. Se algo estiver ausente ou contraditório, declare explicitamente; não invente resultados.
 
-## 3. Inventário real da v0.11.0
+## 3. Inventário real da v0.12.0
 
 | Capacidade | Estado local | Arquivos/contratos |
 |---|---|---|
@@ -76,6 +76,7 @@ Na primeira interação, informe ao operador: versão/commit, tarefa recebida, r
 | Native Runtime | Gateway opt-in, hooks Claude/Codex, assinatura Ed25519 destacada, histórico sanitizado | [runtime.md](docs/kyncode/runtime.md), `config/runtime-policy.example.json` |
 | Knowledge Engine (v0.9–v0.10.1) | Vault Markdown/Obsidian isolado, busca BM25, autoridade Ed25519 compartilhada, cadastro assinado de revisores, revisão `v2` com metadados completos, proteção contra rollback em 3 camadas (`heads/`, `.kyncode-chain-head.json`, âncora externa), exportação, migração `v0.10.0` sem auto-confiança e digests numéricos preservados | [knowledge.md](docs/kyncode/knowledge.md) |
 | Intelligence Engine (v0.11.0) | Detecção de recorrências, correlação (Quality/Harness/Control/Knowledge), `promote` deduplicado, `knowledge audit` não mutativo, `advise` orçado, métricas e snapshot único consistente do vault | [intelligence.md](docs/kyncode/intelligence.md) |
+| Project Explorer (v0.12.0) | Scanner AST (`export const` incluso), `.kyncode/arch.{graph,workflows,layout}.json`, propostas em `.kyncode/arch.proposals/`, verificação de divergências, ELK somente em Node e UI React Flow offline (3 modos, 5 visões, `Negócio`/`Técnico`, `--serve` em `127.0.0.1`) | [explorer.md](docs/kyncode/explorer.md), [NOTICE.md](NOTICE.md) |
 
 A CLI também preserva comandos legados de SophiaCode (init, mvp, task, dev, skill, bridge, jira-mcp, validate, jira, chat). São compatibilidade, não a arquitetura-alvo de novos módulos. Não remova recursos legados sem testes de regressão e decisão do operador. O pacote é privado no npm e a publicação externa não é requisito para uso local.
 
@@ -152,6 +153,7 @@ Depois do build, use `node dist/index.js` ou o binário `kyn` se instalado/linka
 | Aprendizado | `kyn learning reviewer challenge\|add\|list`, `kyn learning proposals`, `kyn learning review-challenge`, `kyn learning review`, `kyn learning reviews`, `kyn registry list` |
 | Conhecimento | `kyn knowledge init\|index\|search\|propose\|recover-proposals\|export\|audit`, `kyn knowledge authority init\|show`, `kyn knowledge reviewer challenge\|add\|list`, `kyn knowledge review-challenge\|review`, `kyn knowledge head show\|challenge\|anchor\|verify` |
 | Inteligência | `kyn learning correlate`, `kyn learning metrics`, `kyn learning promote <patternId>`, `kyn learning advise --task "..."`, `kyn knowledge audit` |
+| Explorer | `kyn arch scan\|apply\|verify\|propose\|proposals\|layout`, `kyn workflow list\|show\|apply\|verify`, `kyn control dashboard --out\|--proposal\|--serve\|--port` |
 | Runtime | `kyn runtime bind <contract>`, config, identify, hook, challenge, delivery-request, approve, report, history |
 
 Sequência recomendada para feature rastreada:
@@ -176,7 +178,7 @@ npm run build
 npm run verify
 ```
 
-`verify` é a suíte agregada: formatação, lint, typecheck, testes unitários/integração, build e **nove smoke E2E** (memory, quality, context, harness, learning, control, runtime, knowledge, intelligence). Execute testes focados na fase RED/GREEN, depois suíte oficial. Não desabilite testes, não substitua testes por mocks que apenas confirmam o próprio mock, não altere critérios para esconder regressões.
+`verify` é a suíte agregada: formatação, lint, typecheck (CLI + UI), testes unitários/integração, build (CLI + bundle UI offline) e **dez smoke E2E** (memory, quality, context, harness, learning, control, runtime, knowledge, intelligence, explorer). Execute testes focados na fase RED/GREEN, depois suíte oficial. Não desabilite testes, não substitua testes por mocks que apenas confirmam o próprio mock, não altere critérios para esconder regressões.
 
 Um PR aceitável inclui: objetivo e não-objetivos, arquivos/escopo, comportamento antes/depois, testes novos e resultados reais, migração/compatibilidade, riscos restantes, docs e CHANGELOG quando relevante. Sem segredos, arquivos gerados indevidos ou dependências injustificadas. Guardrails de segurança precisam cobrir casos negativos. Fatos diferentes de resultados históricos devem ser discriminados.
 
@@ -281,9 +283,9 @@ Teste de aceite mínimo:
 
 Fase posterior: propostas derivadas de evidência de learning/handoff, revisão independente, atomicidade, concorrência, deduplicação, históricos de revogação e exportação explícita. Escreva testes para propostas simultâneas, revisão de digest antigo e tentativa de autoaprovação. A política continua no Git; conhecimento só pode sugerir mudanças. Não editar governança silenciosamente. A base de conhecimento não se torna um cofre nem recebe prompts brutos.
 
-## 9. Roadmap e foco atual (pós-v0.11.0)
+## 9. Roadmap e foco atual (pós-v0.12.0)
 
-Com o núcleo implementado e verificado até a **v0.11.0**, a prioridade passa a ser **adoção diária e medição em projetos reais** (como **NaConta**, **Plantoo** e **Visada Insights**) — **pausando novos módulos** até comprovar redução real de retrabalho, erros recorrentes, consumo de contexto e violações arquiteturais.
+Com o núcleo implementado e verificado até a **v0.12.0**, a prioridade passa a ser **adoção diária e medição em projetos reais** (como **NaConta**, **Plantoo** e **Visada Insights**) — **pausando novos módulos** até comprovar redução real de retrabalho, erros recorrentes, consumo de contexto e violações arquiteturais.
 
 | Prioridade | Entrega | Status / Critério de saída |
 |---|---|---|
@@ -291,6 +293,7 @@ Com o núcleo implementado e verificado até a **v0.11.0**, a prioridade passa a
 | P1 | Knowledge Engine read-only (Obsidian opcional) | **Concluído (`v0.9.0`)** |
 | P2 | Conhecimento governado, autoridade Ed25519 compartilhada, rollback e migração `v0.10.0` | **Concluído (`v0.10.0` / `v0.10.1` + PR #6)** |
 | P3 | Intelligence Engine acumulativo (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) | **Concluído (`v0.11.0`)** |
+| P3.5 | Project Explorer (Architecture & Workflow Explorer, React Flow + ELK Node-only) | **Concluído (`v0.12.0` — PR #8 em revisão)** |
 | P4 | Uso diário em projetos reais (NaConta, Plantoo, Visada Insights) | **Próximo passo:** medir retrabalho, recorrências, contexto, violações arquiteturais, vault real e isolamento forte de chaves no SO |
 | P5 | Publicação estável e extensibilidade | Somente após evidências reais de uso (P4) e decisão explícita do operador |
 
