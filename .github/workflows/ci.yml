@@ -67,3 +67,6 @@ jobs:
 
       - name: Test Intelligence Engine (CLI)
         run: npm run test:intelligence:e2e
+
+      - name: Test Architecture & Workflow Explorer (CLI)
+        run: npm run test:explorer:e2e
