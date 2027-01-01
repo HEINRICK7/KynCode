@@ -113,6 +113,7 @@ export interface CanvasEdgeInput {
   target: string;
   label: string;
   evidenceLevel: EvidenceLevel;
+  violation?: boolean;
 }
 
 export interface CanvasNodeInput {
@@ -186,15 +187,21 @@ function CanvasInner({
   const rfEdges = useMemo<Edge[]>(
     () =>
       edges.map((e) => {
-        const st = edgeStyle(e.evidenceLevel);
+        const st = e.violation
+          ? { stroke: '#dc2626', strokeWidth: 2.8 }
+          : edgeStyle(e.evidenceLevel);
         return {
           id: e.id,
           source: e.source,
           target: e.target,
-          label: e.label,
+          label: e.violation ? `⚠ ${e.label}` : e.label,
           style: st,
-          labelStyle: { fontSize: 10, fill: '#334155', fontWeight: 500 },
-          labelBgStyle: { fill: '#ffffff', fillOpacity: 0.9 },
+          labelStyle: {
+            fontSize: 10,
+            fill: e.violation ? '#991b1b' : '#334155',
+            fontWeight: e.violation ? 700 : 500,
+          },
+          labelBgStyle: { fill: e.violation ? '#fee2e2' : '#ffffff', fillOpacity: 0.92 },
           markerEnd: { type: MarkerType.ArrowClosed, color: st.stroke },
         };
       }),

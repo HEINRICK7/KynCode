@@ -3,7 +3,7 @@
   "managedBy": "kyncode",
   "skillId": "kyncode-explorer",
   "target": "shared",
-  "kyncodeVersion": "0.12.0",
+  "kyncodeVersion": "0.13.0",
   "files": {
     "SKILL.md": "a8a9f268efc6e1d292dc65221bde9f27a9f4fa9bfb5db4836c66aef6afb7cb56"
   }

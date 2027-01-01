@@ -3,7 +3,7 @@
   "managedBy": "kyncode",
   "skillId": "kyncode-governance",
   "target": "kiro",
-  "kyncodeVersion": "0.12.0",
+  "kyncodeVersion": "0.13.0",
   "files": {
     "SKILL.md": "9d6198058866250a1c0d94a82c51e48a0acb44d854f2f549766a911771fc2363"
   }

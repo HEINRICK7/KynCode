@@ -19,6 +19,7 @@
 | Knowledge Engine | [Read-only Markdown/Obsidian vaults, isolation, deterministic search](kyncode/knowledge.md) |
 | Intelligence Engine | [Recurring failure correlation, deduplicated promotion, audit, preventive advise](kyncode/intelligence.md) |
 | Project Explorer | [Architecture & workflow map, React Flow offline UI, Node-only ELK, 3-way impact](kyncode/explorer.md) |
+| Autonomous Harness | [Unified config, memory journal, arch guard, contracts, tiered gates, runner, staged pipeline](kyncode/autonomous-harness.md) |
 | Memory Engine | [Checkpoint, handoff, recovery](kyncode/memory.md) |
 | Spec and Quality Engine | [Criteria, plans, gate execution, snapshots](kyncode/quality.md) |
 | Native Runtime | [Claude/Codex hooks, detached approvals, lifecycle evidence](kyncode/runtime.md) |

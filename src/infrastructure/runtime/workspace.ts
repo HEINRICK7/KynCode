@@ -12,7 +12,7 @@ import {
   validateApproval,
   validateRuntimeEvent,
 } from '../../domain/runtime/model.js';
-import { connectHarness } from '../harness/workspace.js';
+import { connectHarnessCore } from '../harness/core.js';
 import { connectControl } from '../control/workspace.js';
 import { FileRecordRepository } from '../storage/file-record-repository.js';
 import { hashRecord, stableRecordId } from '../storage/stable-id.js';
@@ -68,7 +68,7 @@ export const ed25519Verifier: SignatureVerifier = {
 };
 
 export async function connectRuntime(project: string) {
-  const { workspace, harness } = await connectHarness(project);
+  const { workspace, harness } = await connectHarnessCore(project);
   const root = workspace.root;
   const { base, prefix, createBase } = workspace.storage;
   const folder = [...prefix, 'runtime', 'v1'];

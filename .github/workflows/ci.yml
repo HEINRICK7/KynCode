@@ -70,3 +70,12 @@ jobs:
 
       - name: Test Architecture & Workflow Explorer (CLI)
         run: npm run test:explorer:e2e
+
+      - name: Test Official Agent Integrations (CLI)
+        run: npm run test:integrations:e2e
+
+      - name: Test Autonomous Harness (CLI)
+        run: npm run test:autonomous:e2e
+
+      - name: Enforce KynCode Hexagonal Architecture Guard (Dogfooding)
+        run: node dist/index.js arch guard --preset hexagonal --project .

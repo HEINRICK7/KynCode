@@ -106,6 +106,10 @@ function sanitizeErrorMessage(err: unknown): string {
   return raw.replace(/[\r\n\t]+/g, ' ').slice(0, 240);
 }
 
+export interface ExplorerAutonomousPort {
+  snapshot(): Promise<NonNullable<ExplorerSnapshot['autonomous']>>;
+}
+
 export class ExplorerService {
   private readonly elkCache = new Map<string, Record<string, { x: number; y: number }>>();
   private lastCleanLiveSnapshot: { key: string; snapshot: ExplorerSnapshot } | null = null;
@@ -118,7 +122,8 @@ export class ExplorerService {
     private readonly layoutEngine: LayoutEnginePort,
     private readonly live: ExplorerLiveSources,
     private readonly now: () => string,
-    private readonly currentWorktreeId?: string
+    private readonly currentWorktreeId?: string,
+    private readonly autonomousPort?: ExplorerAutonomousPort
   ) {}
 
   private async cachedLayout(
@@ -806,6 +811,15 @@ export class ExplorerService {
     const failedRuns = validRuns.filter((r) => !allPassed(r)).length;
     const invalidatedRuns = qualityHistory.runs.filter((r) => r.invalidReason !== null).length;
 
+    let autonomous: ExplorerSnapshot['autonomous'];
+    if (this.autonomousPort) {
+      try {
+        autonomous = await this.autonomousPort.snapshot();
+      } catch {
+        autonomous = undefined;
+      }
+    }
+
     const snapshot: ExplorerSnapshot = {
       schemaVersion: 1,
       generatedAt: this.now(),
@@ -857,6 +871,7 @@ export class ExplorerService {
       })),
       knowledge,
       intelligence,
+      ...(autonomous ? { autonomous } : {}),
     };
 
     if (options?.liveMode && defaultGit.dirtyFiles.length === 0) {

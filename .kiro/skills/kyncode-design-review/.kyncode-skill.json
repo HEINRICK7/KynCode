@@ -3,7 +3,7 @@
   "managedBy": "kyncode",
   "skillId": "kyncode-design-review",
   "target": "kiro",
-  "kyncodeVersion": "0.12.0",
+  "kyncodeVersion": "0.13.0",
   "files": {
     "SKILL.md": "1af72fe980b9dc79608fc671a94241a5d112c8316f29dc8c035a4046404c7688"
   }

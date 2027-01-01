@@ -1,4 +1,6 @@
 import type { Command } from 'commander';
+import { ARCH_PRESETS, type ArchPreset } from '../../domain/autonomous/config.js';
+import { connectArchGuard } from '../../infrastructure/arch-guard/analyzer.js';
 import { connectExplorer } from '../../infrastructure/explorer/workspace.js';
 import { readJsonInput } from '../shared/json-input.js';
 
@@ -44,6 +46,33 @@ export function registerExplorerCommands(program: Command): void {
     .option('--project <path>', 'Git worktree root', process.cwd())
     .action(async ({ project }) => {
       const report = await (await connectExplorer(project)).verifyGraph();
+      output(report);
+      if (!report.ok) process.exitCode = 1;
+    });
+
+  arch
+    .command('guard')
+    .description(
+      'Actively enforce declarative boundary rules, presets and cycle prohibition (exit 1 on violation)'
+    )
+    .option('--preset <preset>', ARCH_PRESETS.join('|'))
+    .option('--source-root <dir>', 'Source root relative directory')
+    .option('--no-cycles-check', 'Disable circular dependency detection')
+    .option('--project <path>', 'Git worktree root', process.cwd())
+    .action(async ({ preset, sourceRoot, cyclesCheck, project }) => {
+      const { config, service } = await connectArchGuard(project);
+      const selectedPreset = (preset ?? config.architecture.preset) as ArchPreset;
+      if (!(ARCH_PRESETS as readonly string[]).includes(selectedPreset)) {
+        throw new Error(`Invalid preset "${selectedPreset}".`);
+      }
+      const report = await service.check({
+        preset: selectedPreset,
+        sourceRoot: sourceRoot ?? config.architecture.sourceRoot,
+        rules: config.architecture.rules,
+        forbidCycles: Boolean(cyclesCheck) && config.architecture.forbidCycles,
+        frontendGeneratedPaths: config.architecture.frontendGeneratedPaths,
+        frontendModelPaths: config.architecture.frontendModelPaths,
+      });
       output(report);
       if (!report.ok) process.exitCode = 1;
     });

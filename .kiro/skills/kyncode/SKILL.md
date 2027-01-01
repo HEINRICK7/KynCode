@@ -116,7 +116,8 @@ Always run `"$KYN" <group> --help` when unsure about exact flags.
 | Knowledge Engine (Obsidian) | `knowledge init\|index\|search\|propose\|recover-proposals\|authority\|reviewer\|head\|review-challenge\|review\|export\|audit` |
 | Learning & Intelligence | `insights report`, `usage record\|list`, `learning reviewer\|proposals\|review-challenge\|review\|reviews\|correlate\|metrics\|promote\|advise` |
 | Skill / MCP Registry | `registry list\|show\|approve\|revoke\|history` |
-| Project Explorer (`>= 0.12.0`) | `arch scan\|apply\|verify\|propose\|proposals\|layout`, `workflow list\|show\|apply\|verify`, `control dashboard --out\|--proposal\|--serve\|--port` |
+| Project Explorer (`>= 0.12.0`) | `arch scan\|apply\|verify\|guard\|propose\|proposals\|layout`, `workflow list\|show\|apply\|verify`, `control dashboard --out\|--proposal\|--serve\|--port` |
+| Autonomous Harness | `config init\|show`, `router plan`, `memory remember\|recall\|hook`, `domain-check`, `contracts check\|sync`, `gates plan\|run`, `runner affected\|verify`, `pipeline start\|list\|status\|advance\|rollback\|report` |
 
 > **Legacy commands:** `init`, `mvp`, `task`, `dev`, `skill`, `bridge`, `jira-mcp`, `validate`, `jira`, and `chat` are preserved SophiaCode compatibility commands. Do **not** use `validate` as a KynCode quality gate.
 
