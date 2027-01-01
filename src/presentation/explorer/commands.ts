@@ -22,11 +22,19 @@ export function registerExplorerCommands(program: Command): void {
   arch
     .command('apply')
     .description('Validate and save a reviewed .kyncode/arch.graph.json preserving pinned layout')
-    .requiredOption('--input <file>', 'Architecture graph JSON file or - for stdin')
+    .requiredOption(
+      '--input <file>',
+      'Architecture graph JSON file (or scan JSON with --from-scan), or - for stdin'
+    )
+    .option('--from-scan', 'Extract suggestedGraph from a full kyn arch scan output after review')
     .option('--project <path>', 'Git worktree root', process.cwd())
-    .action(async ({ input, project }) =>
+    .action(async ({ input, fromScan, project }) =>
       output(
-        await (await connectExplorer(project)).applyGraph(await readJsonInput(input, 2_000_000))
+        await (
+          await connectExplorer(project)
+        ).applyGraph(await readJsonInput(input, 2_000_000), {
+          fromScan: Boolean(fromScan),
+        })
       )
     );
 

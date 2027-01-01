@@ -14,9 +14,13 @@ import {
 import {
   computeImpact,
   mergeLayoutPreservingPinned,
+  projectProposalGraph,
   verifyArchGraph,
   verifyWorkflows,
 } from '../src/domain/explorer/verify.js';
+import { ExplorerService } from '../src/application/explorer/service.js';
+import { LocalGitImpact } from '../src/infrastructure/explorer/git-impact.js';
+import { LocalExplorerStore } from '../src/infrastructure/explorer/store.js';
 import { ElkLayoutEngine } from '../src/infrastructure/explorer/elk-layout.js';
 import { startExplorerLiveServer } from '../src/infrastructure/explorer/live-server.js';
 import { LocalProjectScanner } from '../src/infrastructure/explorer/scanner.js';
@@ -401,10 +405,12 @@ describe('AST Scanner, ELK determinism, divergence verification and 3-way impact
         branch: 'main',
         headCommit: 'abc1234',
         baselineCommit: 'def5678',
+        baselineValid: true,
         dirtyFiles: ['src/extra.ts'],
         addedFiles: ['src/extra.ts'],
         modifiedFiles: [],
         deletedFiles: [],
+        renamedFiles: [],
       },
       runs: [
         {
@@ -474,6 +480,7 @@ describe('AST Scanner, ELK determinism, divergence verification and 3-way impact
       },
       workflows: [],
       proposals: [],
+      selectedProposalId: null,
       layout: { schemaVersion: 1, updatedAt: now, views: {} },
       elkLayouts: {},
       effectiveLayouts: {},
@@ -483,19 +490,37 @@ describe('AST Scanner, ELK determinism, divergence verification and 3-way impact
         branch: 'main',
         headCommit: 'abc',
         baselineCommit: 'abc',
+        baselineValid: true,
         proposalId: null,
         dirtyFiles: [],
         addedFiles: [],
         modifiedFiles: [],
         deletedFiles: [],
+        renamedFiles: [],
         plannedImplemented: [],
+        plannedPartial: [],
         plannedMissing: [],
         plannedModified: [],
+        plannedRemoved: [],
         unplannedAdditions: [],
         unplannedModifications: [],
         brokenReferences: [],
         impactedWorkflowIds: [],
         nodeStatuses: {},
+      },
+      proposalImpacts: {},
+      scanCoverage: {
+        totalSourceFiles: 0,
+        scannedFiles: 0,
+        truncatedFiles: 0,
+        skippedSymlinks: 0,
+        skippedUnreadable: 0,
+        truncatedSuggestedNodes: 0,
+        truncatedSuggestedEdges: 0,
+        truncatedNodeFiles: 0,
+        astSupportedStacks: ['JavaScript', 'TypeScript'],
+        nonAstFilesCount: 0,
+        warnings: [],
       },
       archVerify: {
         schemaVersion: 1,
@@ -545,5 +570,435 @@ describe('AST Scanner, ELK determinism, divergence verification and 3-way impact
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
+  });
+});
+
+describe('Explorer v0.12.1 audit remediation regressions', () => {
+  it('#9 blocks writes and reads when .kyncode ancestor is a symlink escaping repo root', async () => {
+    const repo = makeTempRepo();
+    const outside = fs.mkdtempSync(join(tmpdir(), 'kyn-explorer-outside-'));
+    temps.push(outside);
+    fs.symlinkSync(outside, join(repo, '.kyncode'));
+    const store = new LocalExplorerStore(repo);
+    const prop = validateArchProposal({
+      schemaVersion: 1,
+      id: 'escape-test',
+      title: 'Escape Test',
+      objective: 'Should be blocked',
+      createdAt: now,
+      author: 'human:tester',
+      status: 'planned',
+      summary: { business: 'Block symlink write', technical: 'Ancestor symlink check' },
+      addNodes: [],
+      modifyNodes: [],
+      removeNodeIds: [],
+      addEdges: [],
+    });
+    await expect(store.saveProposal(prop)).rejects.toThrow(/symlink/i);
+    await expect(store.listProposals()).rejects.toThrow(/symlink/i);
+    expect(fs.readdirSync(outside)).toEqual([]);
+  });
+
+  it('#10 & #16 scanner emits schema-valid suggestedGraph IDs and skips symlinks without aborting', async () => {
+    const repo = makeTempRepo();
+    const outside = fs.mkdtempSync(join(tmpdir(), 'kyn-explorer-sym-'));
+    temps.push(outside);
+    fs.writeFileSync(join(outside, 'secret.ts'), 'export const SECRET = 1;\n');
+    fs.mkdirSync(join(repo, 'src', 'application', 'very-long-domain-name-alpha-beta-gamma'), {
+      recursive: true,
+    });
+    fs.mkdirSync(join(repo, 'src', 'domain', 'very-long-domain-name-alpha-beta-gamma'), {
+      recursive: true,
+    });
+    const domFile = 'src/domain/very-long-domain-name-alpha-beta-gamma/entity.ts';
+    const appFile = 'src/application/very-long-domain-name-alpha-beta-gamma/service.ts';
+    const exports90 = Array.from(
+      { length: 90 },
+      (_, i) => `export function fn${String(i).padStart(3, '0')}() { return ${i}; }`
+    ).join('\n');
+    fs.writeFileSync(join(repo, domFile), exports90 + '\n');
+    fs.writeFileSync(
+      join(repo, appFile),
+      `import { fn080 } from '../../domain/very-long-domain-name-alpha-beta-gamma/entity.js';\nexport const run = () => fn080();\n`
+    );
+    fs.symlinkSync(join(outside, 'secret.ts'), join(repo, 'src', 'link.ts'));
+    fs.symlinkSync(join(outside, 'missing.ts'), join(repo, 'src', 'broken.ts'));
+    execFileSync('git', ['-C', repo, 'add', 'src']);
+
+    const scanner = new LocalProjectScanner(repo, 'audit-demo', () => now);
+    const scan = await scanner.scan();
+    expect(scan.coverage.skippedSymlinks).toBe(2);
+    expect(() => validateArchGraph(scan.suggestedGraph)).not.toThrow();
+    expect(scan.suggestedGraph.edges.every((e) => !e.id.includes('>') && e.id.length <= 128)).toBe(
+      true
+    );
+
+    // #8 symbol past index 80 (fn080) must be found during verification.
+    const syms = await scanner.fileSymbols([domFile]);
+    expect(syms.get(domFile)?.has('fn080')).toBe(true);
+  });
+
+  it('#6 git impact parses staged/committed renames and flags invalid baseline honestly (#21)', async () => {
+    const repo = makeTempRepo();
+    fs.writeFileSync(join(repo, 'original.ts'), 'export const a = 1;\n');
+    execFileSync('git', ['-C', repo, 'add', 'original.ts']);
+    execFileSync('git', [
+      '-C',
+      repo,
+      '-c',
+      'user.name=T',
+      '-c',
+      'user.email=t@example.invalid',
+      'commit',
+      '-m',
+      'init',
+    ]);
+    const baseSha = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim();
+    execFileSync('git', ['-C', repo, 'mv', 'original.ts', 'renamed with space.ts']);
+    const gitImpact = new LocalGitImpact(repo);
+    const staged = await gitImpact.inspect(baseSha);
+    expect(staged.renamedFiles).toEqual([{ from: 'original.ts', to: 'renamed with space.ts' }]);
+    expect(staged.dirtyFiles).toContain('original.ts');
+    expect(staged.dirtyFiles).toContain('renamed with space.ts');
+    expect(staged.dirtyFiles).not.toContain('ginal.ts');
+    expect(staged.deletedFiles).toContain('original.ts');
+    expect(staged.addedFiles).toContain('renamed with space.ts');
+
+    const bad = await gitImpact.inspect('deadbeefdeadbeef');
+    expect(bad.baselineValid).toBe(false);
+    expect(bad.baselineWarning).toMatch(/not found/i);
+  });
+
+  it('#7 rejects incompatible edge relation and #8 catches missing symbols even when analyzed file exports 0 symbols', async () => {
+    const graph = validateArchGraph({
+      schemaVersion: 1,
+      project: 'demo',
+      updatedAt: now,
+      domains: [{ id: 'core', label: 'Core', description: 'Core' }],
+      nodes: [
+        {
+          id: 'n1',
+          label: 'N1',
+          kind: 'service',
+          layer: 'application',
+          domain: 'core',
+          responsibility: 'Uses N2',
+          files: ['src/application/n1.ts'],
+          symbols: ['ghost'],
+          tests: [],
+          specIds: [],
+          knowledgeRefs: [],
+          verificationState: 'verified_code',
+          evidence: [],
+        },
+        {
+          id: 'n2',
+          label: 'N2',
+          kind: 'module',
+          layer: 'domain',
+          domain: 'core',
+          responsibility: 'Domain',
+          files: ['src/domain/n2.ts'],
+          symbols: [],
+          tests: [],
+          specIds: [],
+          knowledgeRefs: [],
+          verificationState: 'verified_code',
+          evidence: [],
+        },
+      ],
+      edges: [
+        {
+          id: 'e-db',
+          from: 'n1',
+          to: 'n2',
+          relation: 'db_access',
+          label: 'fake db',
+          reason: 'Declared db_access but code only imports',
+          evidenceLevel: 'verified_code',
+          evidence: [],
+        },
+      ],
+    });
+    const report = verifyArchGraph({
+      graph,
+      scan: {
+        schemaVersion: 1,
+        scannedAt: now,
+        authority: 'none',
+        scannerIsProposal: true,
+        stacks: ['TypeScript'],
+        manifests: [],
+        fileCount: 2,
+        skippedCount: 0,
+        coverage: {
+          totalSourceFiles: 2,
+          scannedFiles: 2,
+          truncatedFiles: 0,
+          skippedSymlinks: 0,
+          skippedUnreadable: 0,
+          truncatedSuggestedNodes: 0,
+          truncatedSuggestedEdges: 0,
+          truncatedNodeFiles: 0,
+          astSupportedStacks: ['JavaScript', 'TypeScript'],
+          nonAstFilesCount: 0,
+          warnings: [],
+        },
+        modules: [],
+        relations: [
+          {
+            fromFile: 'src/application/n1.ts',
+            toTarget: 'src/domain/n2.ts',
+            relation: 'import',
+            line: 1,
+            label: './n2.js',
+            evidenceLevel: 'verified_code',
+          },
+        ],
+        suggestedGraph: graph,
+      },
+      fileDigests: new Map([
+        ['src/application/n1.ts', sha('1')],
+        ['src/domain/n2.ts', sha('2')],
+      ]),
+      fileSymbols: new Map([
+        ['src/application/n1.ts', new Set<string>()],
+        ['src/domain/n2.ts', new Set<string>()],
+      ]),
+      knowledgeNotes: [],
+      now,
+    });
+    expect(report.ok).toBe(false);
+    expect(report.divergences.some((d) => d.code === 'missing_symbol' && d.targetId === 'n1')).toBe(
+      true
+    );
+    expect(
+      report.warnings.some((w) => w.code === 'unverified_edge' && /incompatible/i.test(w.message))
+    ).toBe(true);
+  });
+
+  it('#4 projects proposal removal/modification in "after", #5 detects partial implementation, #17 ignores completed contracts, #24 marks stale quality', () => {
+    const graph = validateArchGraph({
+      schemaVersion: 1,
+      project: 'demo',
+      updatedAt: now,
+      domains: [{ id: 'pix', label: 'Pix', description: 'Pix' }],
+      nodes: [
+        {
+          id: 'dom:pix',
+          label: 'Pix',
+          kind: 'module',
+          layer: 'domain',
+          domain: 'pix',
+          responsibility: 'Old',
+          files: ['src/a.ts'],
+          symbols: [],
+          tests: [],
+          specIds: ['spec-1'],
+          knowledgeRefs: [],
+          verificationState: 'verified_code',
+          evidence: [],
+        },
+        {
+          id: 'app:pix',
+          label: 'App',
+          kind: 'service',
+          layer: 'application',
+          domain: 'pix',
+          responsibility: 'Calls dom:pix',
+          files: ['src/app.ts'],
+          symbols: [],
+          tests: [],
+          specIds: [],
+          knowledgeRefs: [],
+          verificationState: 'verified_code',
+          evidence: [],
+        },
+      ],
+      edges: [
+        {
+          id: 'e1',
+          from: 'app:pix',
+          to: 'dom:pix',
+          relation: 'service_domain',
+          label: 'uses',
+          reason: 'import',
+          evidenceLevel: 'verified_code',
+          evidence: [],
+        },
+      ],
+    });
+    const proposal = validateArchProposal({
+      schemaVersion: 1,
+      id: 'prop-1',
+      title: 'Replace Pix',
+      objective: 'Test after projection',
+      createdAt: now,
+      author: 'human:dev',
+      status: 'planned',
+      summary: { business: 'b', technical: 't' },
+      addNodes: [
+        {
+          id: 'new:pix',
+          label: 'New Pix',
+          kind: 'module',
+          layer: 'domain',
+          domain: 'pix',
+          responsibility: 'Two files',
+          files: ['src/new1.ts', 'src/new2.ts'],
+          symbols: [],
+          tests: [],
+          specIds: [],
+          knowledgeRefs: [],
+          verificationState: 'planned',
+          evidence: [],
+        },
+      ],
+      modifyNodes: [{ id: 'app:pix', reason: 'Updated', responsibility: 'New app responsibility' }],
+      removeNodeIds: ['dom:pix'],
+      addEdges: [],
+    });
+
+    const after = projectProposalGraph(graph, proposal, 'after');
+    expect(after.nodes.map((n) => n.id).sort()).toEqual(['app:pix', 'new:pix']);
+    expect(after.nodes.find((n) => n.id === 'app:pix')?.responsibility).toBe(
+      'New app responsibility'
+    );
+    expect(after.edges).toEqual([]);
+
+    const impact = computeImpact({
+      graph,
+      workflows: [],
+      proposal,
+      git: {
+        branch: 'main',
+        headCommit: 'aaa',
+        baselineCommit: 'aaa',
+        baselineValid: true,
+        dirtyFiles: ['src/new1.ts'],
+        addedFiles: ['src/new1.ts'],
+        modifiedFiles: [],
+        deletedFiles: [],
+        renamedFiles: [],
+      },
+      runs: [],
+      contracts: [],
+      activeContracts: [
+        { id: 'c-done', worktreeId: 'wt-1', status: 'completed', writes: ['src/a.ts'] },
+      ],
+      currentWorktreeId: 'wt-1',
+      currentQualityStates: new Map([['spec-1', { state: 'stale', runId: 'r-1' }]]),
+      existingFiles: new Set(['src/a.ts', 'src/app.ts', 'src/new1.ts']),
+      archVerify: {
+        schemaVersion: 1,
+        ok: true,
+        checkedAt: now,
+        divergences: [],
+        warnings: [],
+        summary: { nodesChecked: 2, edgesChecked: 1, divergencesCount: 0, warningsCount: 0 },
+      },
+      knowledgeNotes: [],
+      now,
+    });
+    expect(impact.plannedPartial).toEqual(['new:pix']);
+    expect(impact.plannedImplemented).toEqual([]);
+    expect(impact.nodeStatuses['dom:pix'].inActiveContractScope).toBe(false);
+    expect(impact.nodeStatuses['dom:pix'].qualityStatus).toBe('stale');
+  });
+
+  it('#11 requires --from-scan for full scan output, #18 surfaces errors, #23 avoids partial graph write on layout failure', async () => {
+    let savedGraph = false;
+    const service = new ExplorerService(
+      'demo',
+      {
+        scan: async () => {
+          throw new Error('unused');
+        },
+        fileDigests: async () => new Map(),
+        fileSymbols: async () => new Map(),
+      },
+      {
+        loadGraph: async () => null,
+        saveGraph: async () => {
+          savedGraph = true;
+        },
+        loadWorkflows: async () => null,
+        saveWorkflows: async () => {},
+        loadLayout: async () => null,
+        saveLayout: async () => {},
+        listProposals: async () => [],
+        loadProposal: async () => null,
+        saveProposal: async () => {},
+      },
+      {
+        inspect: async () => ({
+          branch: 'main',
+          headCommit: 'aaa',
+          baselineCommit: 'aaa',
+          baselineValid: true,
+          dirtyFiles: [],
+          addedFiles: [],
+          modifiedFiles: [],
+          deletedFiles: [],
+          renamedFiles: [],
+        }),
+      },
+      {
+        layoutGraph: async () => {
+          throw new Error('ELK boom');
+        },
+      },
+      {
+        control: {
+          report: async () => ({
+            generatedAt: now,
+            projectId: 'a'.repeat(64),
+            worktreeId: 'b'.repeat(64),
+            total: 0,
+            harnessRuns: 0,
+            qualityHistory: { specifications: 0, runs: 0, completions: 0 },
+            contracts: [],
+          }),
+          auditHistory: async () => ({ contracts: [], evidence: [] }),
+        },
+        runtime: {
+          report: async () =>
+            ({ generatedAt: now, bindings: [], requests: 0, unmatched: 0 }) as never,
+        },
+        quality: { auditHistory: async () => ({ specs: [], runs: [], completions: [] }) },
+        harness: { list: async () => [] },
+        knowledge: {
+          snapshotForIntelligence: async () => {
+            throw new Error('vault corrupted');
+          },
+        },
+        intelligence: {
+          correlate: async () => {
+            throw new Error('intel failed');
+          },
+        },
+      },
+      () => now
+    );
+
+    const fullScanPayload = {
+      schemaVersion: 1,
+      scannerIsProposal: true,
+      suggestedGraph: {
+        schemaVersion: 1,
+        project: 'demo',
+        updatedAt: now,
+        domains: [{ id: 'core', label: 'Core', description: 'Core' }],
+        nodes: [],
+        edges: [],
+      },
+    };
+    await expect(service.applyGraph(fullScanPayload)).rejects.toThrow(/--from-scan/);
+    await expect(service.applyGraph(fullScanPayload, { fromScan: true })).rejects.toThrow(
+      /ELK boom/
+    );
+    expect(savedGraph).toBe(false);
   });
 });

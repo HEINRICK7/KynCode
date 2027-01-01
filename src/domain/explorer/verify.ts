@@ -1,10 +1,14 @@
-// Pure verification, layout merging and 3-way impact comparison for Project Explorer (v0.12.0).
+// Pure verification, proposal projection, layout merging and 3-way impact comparison for Project Explorer (v0.12.1).
 // Zero Node.js APIs, zero React, zero elkjs.
 import { allPassed, type QualityRun } from '../quality/model.js';
 import type { Contract } from '../control/model.js';
 import type {
+  ArchEdge,
+  ArchEdgeRelation,
   ArchGraph,
+  ArchLayer,
   ArchLayout,
+  ArchNode,
   ArchProposal,
   ArchScanResult,
   ArchVerificationReport,
@@ -23,21 +27,201 @@ function normalizeFilePath(p: string): string {
   return p.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
+const STRICT_RELATIONS = new Set<ArchEdgeRelation>([
+  'db_access',
+  'http_call',
+  'queue_publish',
+  'queue_consume',
+  'external_sdk',
+  'test_covers',
+]);
+
+function relationMatches(
+  declared: ArchEdgeRelation,
+  found: ArchEdgeRelation,
+  fromLayer: ArchLayer,
+  toLayer: ArchLayer
+): boolean {
+  if (declared === found) return true;
+  if (STRICT_RELATIONS.has(declared)) return false;
+  if (declared === 'import') return found === 'service_domain';
+  if (declared === 'service_domain') {
+    return found === 'import' && fromLayer === 'application' && toLayer === 'domain';
+  }
+  if (declared === 'depends_on' || declared === 'triggers') {
+    return found !== 'knowledge_ref';
+  }
+  return false;
+}
+
 function edgeSatisfiedByScan(
+  edge: ArchEdge,
+  fromLayer: ArchLayer,
+  toLayer: ArchLayer,
   fromFiles: ReadonlySet<string>,
   toFiles: ReadonlySet<string>,
   scan: ArchScanResult
-): boolean {
+): { matched: boolean; foundRelations: ArchEdgeRelation[] } {
+  const foundRelations = new Set<ArchEdgeRelation>();
   for (const rel of scan.relations) {
     if (!fromFiles.has(normalizeFilePath(rel.fromFile))) continue;
     const target = normalizeFilePath(rel.toTarget);
-    if (toFiles.has(target)) return true;
-    // Allow matching external SDK/package names or directory prefixes.
-    for (const tf of toFiles) {
-      if (target === tf || tf.startsWith(target + '/') || target.startsWith(tf + '/')) return true;
+    let endpointMatch = toFiles.has(target);
+    if (!endpointMatch) {
+      for (const tf of toFiles) {
+        if (target === tf || tf.startsWith(target + '/') || target.startsWith(tf + '/')) {
+          endpointMatch = true;
+          break;
+        }
+      }
+    }
+    if (!endpointMatch) continue;
+    foundRelations.add(rel.relation);
+    if (relationMatches(edge.relation, rel.relation, fromLayer, toLayer)) {
+      return { matched: true, foundRelations: [...foundRelations].sort() };
     }
   }
-  return false;
+  return { matched: false, foundRelations: [...foundRelations].sort() };
+}
+
+/**
+ * Projects an architecture graph for proposal comparison:
+ * - before: exact baseline graph
+ * - after: removes removeNodeIds + incident edges, applies modifyNodes, upserts deduplicated addNodes/addEdges
+ * - compare: union of before + after (preserving removed nodes so the UI can highlight them)
+ * - delta: only nodes and edges touched by the proposal
+ */
+export function projectProposalGraph(
+  graph: ArchGraph,
+  proposal: ArchProposal | null,
+  focus: 'before' | 'after' | 'compare' | 'delta'
+): {
+  nodes: ArchNode[];
+  edges: ArchEdge[];
+  addedNodeIds: Set<string>;
+  modifiedNodeIds: Set<string>;
+  removedNodeIds: Set<string>;
+  addedEdgeIds: Set<string>;
+  removedEdgeIds: Set<string>;
+} {
+  const addedNodeIds = new Set<string>();
+  const modifiedNodeIds = new Set<string>();
+  const removedNodeIds = new Set<string>();
+  const addedEdgeIds = new Set<string>();
+  const removedEdgeIds = new Set<string>();
+
+  if (!proposal || focus === 'before') {
+    return {
+      nodes: graph.nodes,
+      edges: graph.edges,
+      addedNodeIds,
+      modifiedNodeIds,
+      removedNodeIds,
+      addedEdgeIds,
+      removedEdgeIds,
+    };
+  }
+
+  const removeSet = new Set(proposal.removeNodeIds);
+  const modMap = new Map(proposal.modifyNodes.map((m) => [m.id, m]));
+  const baseNodeIds = new Set(graph.nodes.map((n) => n.id));
+  const baseEdgeIds = new Set(graph.edges.map((e) => e.id));
+
+  for (const rId of removeSet) {
+    if (baseNodeIds.has(rId)) removedNodeIds.add(rId);
+  }
+  for (const e of graph.edges) {
+    if (removeSet.has(e.from) || removeSet.has(e.to)) removedEdgeIds.add(e.id);
+  }
+
+  const applyMod = (node: ArchNode): ArchNode => {
+    const mod = modMap.get(node.id);
+    if (!mod) return node;
+    modifiedNodeIds.add(node.id);
+    return {
+      ...node,
+      ...(mod.responsibility ? { responsibility: mod.responsibility } : {}),
+      ...(mod.files && mod.files.length > 0
+        ? { files: [...new Set([...node.files, ...mod.files])] }
+        : {}),
+    };
+  };
+
+  const nodeMap = new Map<string, ArchNode>();
+  if (focus === 'after') {
+    for (const n of graph.nodes) {
+      if (removeSet.has(n.id)) continue;
+      nodeMap.set(n.id, applyMod(n));
+    }
+    for (const an of proposal.addNodes) {
+      if (!nodeMap.has(an.id)) {
+        nodeMap.set(an.id, an);
+        addedNodeIds.add(an.id);
+      }
+    }
+  } else if (focus === 'compare') {
+    for (const n of graph.nodes) {
+      nodeMap.set(n.id, removeSet.has(n.id) ? n : applyMod(n));
+    }
+    for (const an of proposal.addNodes) {
+      if (!nodeMap.has(an.id)) {
+        nodeMap.set(an.id, an);
+        addedNodeIds.add(an.id);
+      }
+    }
+  } else {
+    const touchedIds = new Set<string>([
+      ...proposal.modifyNodes.map((m) => m.id),
+      ...proposal.removeNodeIds,
+      ...proposal.addEdges.flatMap((e) => [e.from, e.to]),
+    ]);
+    for (const n of graph.nodes) {
+      if (!touchedIds.has(n.id)) continue;
+      nodeMap.set(n.id, removeSet.has(n.id) ? n : applyMod(n));
+    }
+    for (const an of proposal.addNodes) {
+      if (!nodeMap.has(an.id)) {
+        nodeMap.set(an.id, an);
+        addedNodeIds.add(an.id);
+      }
+    }
+  }
+
+  const edgeMap = new Map<string, ArchEdge>();
+  if (focus === 'after') {
+    for (const e of graph.edges) {
+      if (removedEdgeIds.has(e.id)) continue;
+      if (nodeMap.has(e.from) && nodeMap.has(e.to)) edgeMap.set(e.id, e);
+    }
+  } else if (focus === 'compare') {
+    for (const e of graph.edges) {
+      if (nodeMap.has(e.from) && nodeMap.has(e.to)) edgeMap.set(e.id, e);
+    }
+  } else {
+    for (const e of graph.edges) {
+      if (removedEdgeIds.has(e.id) && nodeMap.has(e.from) && nodeMap.has(e.to)) {
+        edgeMap.set(e.id, e);
+      }
+    }
+  }
+  for (const ae of proposal.addEdges) {
+    if (baseEdgeIds.has(ae.id) && focus === 'compare') continue;
+    if (!nodeMap.has(ae.from) || !nodeMap.has(ae.to)) continue;
+    if (!edgeMap.has(ae.id)) {
+      edgeMap.set(ae.id, ae);
+      addedEdgeIds.add(ae.id);
+    }
+  }
+
+  return {
+    nodes: [...nodeMap.values()],
+    edges: [...edgeMap.values()],
+    addedNodeIds,
+    modifiedNodeIds,
+    removedNodeIds,
+    addedEdgeIds,
+    removedEdgeIds,
+  };
 }
 
 export function verifyArchGraph(input: {
@@ -59,8 +243,31 @@ export function verifyArchGraph(input: {
   for (const node of input.graph.nodes) {
     const isPlanned = node.verificationState === 'planned';
     const nodeSymbols = new Set<string>();
+    let existingSourceFiles = 0;
+    let analyzedSourceFiles = 0;
 
-    for (const file of [...node.files, ...node.tests]) {
+    for (const file of node.files) {
+      const norm = normalizeFilePath(file);
+      mappedFiles.add(norm);
+      const digestValue = input.fileDigests.get(norm);
+      if (digestValue !== undefined && digestValue !== null) {
+        existingSourceFiles += 1;
+      } else if (!isPlanned) {
+        divergences.push({
+          code: 'missing_file',
+          severity: 'error',
+          targetId: node.id,
+          file: norm,
+          message: `Referenced file "${norm}" does not exist in the current workspace.`,
+        });
+      }
+      if (input.fileSymbols.has(norm)) {
+        analyzedSourceFiles += 1;
+        for (const s of input.fileSymbols.get(norm)!) nodeSymbols.add(s);
+      }
+    }
+
+    for (const file of node.tests) {
       const norm = normalizeFilePath(file);
       mappedFiles.add(norm);
       const digestValue = input.fileDigests.get(norm);
@@ -73,21 +280,38 @@ export function verifyArchGraph(input: {
           message: `Referenced file "${norm}" does not exist in the current workspace.`,
         });
       }
-      const syms = input.fileSymbols.get(norm);
-      if (syms) {
-        for (const s of syms) nodeSymbols.add(s);
-      }
     }
 
-    if (!isPlanned && node.files.length > 0 && node.symbols.length > 0 && nodeSymbols.size > 0) {
-      for (const sym of node.symbols) {
-        if (!nodeSymbols.has(sym)) {
-          divergences.push({
-            code: 'missing_symbol',
-            severity: 'error',
+    if (!isPlanned && node.files.length > 0 && node.symbols.length > 0) {
+      if (analyzedSourceFiles === 0) {
+        if (existingSourceFiles > 0) {
+          warnings.push({
+            code: 'unverified_symbols',
+            severity: 'warning',
             targetId: node.id,
-            message: `Declared symbol "${sym}" was not found in AST scan for node "${node.id}".`,
+            message: `Declared symbols for node "${node.id}" could not be verified by AST (no analyzed JS/TS source files).`,
           });
+        }
+      } else {
+        const allExistingAnalyzed = analyzedSourceFiles === existingSourceFiles;
+        for (const sym of node.symbols) {
+          if (!nodeSymbols.has(sym)) {
+            if (allExistingAnalyzed) {
+              divergences.push({
+                code: 'missing_symbol',
+                severity: 'error',
+                targetId: node.id,
+                message: `Declared symbol "${sym}" was not found in AST scan for node "${node.id}".`,
+              });
+            } else {
+              warnings.push({
+                code: 'partial_symbol_verification',
+                severity: 'warning',
+                targetId: node.id,
+                message: `Declared symbol "${sym}" was not found in analyzed JS/TS files of node "${node.id}" (other files were not AST-analyzed).`,
+              });
+            }
+          }
         }
       }
     }
@@ -146,12 +370,24 @@ export function verifyArchGraph(input: {
     const fromFiles = new Set([...fromNode.files, ...fromNode.tests].map(normalizeFilePath));
     const toFiles = new Set([...toNode.files, ...toNode.tests].map(normalizeFilePath));
     if (fromFiles.size > 0 && toFiles.size > 0 && edge.relation !== 'knowledge_ref') {
-      if (!edgeSatisfiedByScan(fromFiles, toFiles, input.scan)) {
+      const check = edgeSatisfiedByScan(
+        edge,
+        fromNode.layer,
+        toNode.layer,
+        fromFiles,
+        toFiles,
+        input.scan
+      );
+      if (!check.matched) {
+        const detail =
+          check.foundRelations.length > 0
+            ? `AST scan found only incompatible relation(s): ${check.foundRelations.join(', ')}.`
+            : 'Not directly confirmed by current AST scan.';
         warnings.push({
           code: 'unverified_edge',
           severity: 'warning',
           targetId: edge.id,
-          message: `Edge "${edge.from} -> ${edge.to}" (${edge.relation}) was not directly confirmed by current AST scan.`,
+          message: `Edge "${edge.from} -> ${edge.to}" (declared "${edge.relation}"): ${detail}`,
         });
       }
     }
@@ -247,7 +483,29 @@ export function verifyWorkflows(input: {
         });
       }
       const stepSymbols = new Set<string>();
-      for (const file of [...step.files, ...step.tests]) {
+      let existingSourceFiles = 0;
+      let analyzedSourceFiles = 0;
+
+      for (const file of step.files) {
+        const norm = normalizeFilePath(file);
+        const d = input.fileDigests.get(norm);
+        if (d !== undefined && d !== null) {
+          existingSourceFiles += 1;
+        } else if (!isPlanned) {
+          divergences.push({
+            code: 'missing_file',
+            severity: 'error',
+            targetId: `${wf.id}:${step.id}`,
+            file: norm,
+            message: `Workflow "${wf.id}" step "${step.id}" references missing file "${norm}".`,
+          });
+        }
+        if (input.fileSymbols.has(norm)) {
+          analyzedSourceFiles += 1;
+          for (const sym of input.fileSymbols.get(norm)!) stepSymbols.add(sym);
+        }
+      }
+      for (const file of step.tests) {
         const norm = normalizeFilePath(file);
         const d = input.fileDigests.get(norm);
         if (!isPlanned && (d === undefined || d === null)) {
@@ -259,20 +517,37 @@ export function verifyWorkflows(input: {
             message: `Workflow "${wf.id}" step "${step.id}" references missing file "${norm}".`,
           });
         }
-        const syms = input.fileSymbols.get(norm);
-        if (syms) {
-          for (const sym of syms) stepSymbols.add(sym);
-        }
       }
-      if (!isPlanned && step.files.length > 0 && step.symbols.length > 0 && stepSymbols.size > 0) {
-        for (const sym of step.symbols) {
-          if (!stepSymbols.has(sym)) {
-            divergences.push({
-              code: 'missing_symbol',
-              severity: 'error',
+      if (!isPlanned && step.files.length > 0 && step.symbols.length > 0) {
+        if (analyzedSourceFiles === 0) {
+          if (existingSourceFiles > 0) {
+            warnings.push({
+              code: 'unverified_symbols',
+              severity: 'warning',
               targetId: `${wf.id}:${step.id}`,
-              message: `Workflow "${wf.id}" step "${step.id}" symbol "${sym}" not found in AST scan.`,
+              message: `Workflow "${wf.id}" step "${step.id}" symbols could not be verified by AST.`,
             });
+          }
+        } else {
+          const allExistingAnalyzed = analyzedSourceFiles === existingSourceFiles;
+          for (const sym of step.symbols) {
+            if (!stepSymbols.has(sym)) {
+              if (allExistingAnalyzed) {
+                divergences.push({
+                  code: 'missing_symbol',
+                  severity: 'error',
+                  targetId: `${wf.id}:${step.id}`,
+                  message: `Workflow "${wf.id}" step "${step.id}" symbol "${sym}" not found in AST scan.`,
+                });
+              } else {
+                warnings.push({
+                  code: 'partial_symbol_verification',
+                  severity: 'warning',
+                  targetId: `${wf.id}:${step.id}`,
+                  message: `Workflow "${wf.id}" step "${step.id}" symbol "${sym}" was not found in analyzed JS/TS files.`,
+                });
+              }
+            }
           }
         }
       }
@@ -321,8 +596,8 @@ export function verifyWorkflows(input: {
 }
 
 /**
- * Always preserves exact coordinates for pinned (or previously persisted) nodes,
- * applying deterministic ELK positions ONLY to newly added / unpinned nodes.
+ * Always preserves exact coordinates for pinned nodes,
+ * applying deterministic ELK positions to newly added / unpinned nodes.
  */
 export function mergeLayoutPreservingPinned(
   existing: ArchLayout | null,
@@ -373,6 +648,18 @@ export function computeImpact(input: {
   archVerify: ArchVerificationReport;
   knowledgeNotes: readonly ExplorerKnowledgeNoteSummary[];
   now: string;
+  existingFiles?: ReadonlySet<string>;
+  activeContracts?: readonly {
+    id: string;
+    worktreeId: string;
+    status: string;
+    writes: readonly string[];
+  }[];
+  currentWorktreeId?: string;
+  currentQualityStates?: ReadonlyMap<
+    string,
+    { state: 'planned' | 'stale' | 'blocked' | 'ready' | 'done'; runId: string | null }
+  >;
 }): ImpactAnalysis {
   const dirtySet = new Set(input.git.dirtyFiles.map(normalizeFilePath));
   const addedSet = new Set(input.git.addedFiles.map(normalizeFilePath));
@@ -383,7 +670,18 @@ export function computeImpact(input: {
   const knowledgeByPath = new Map(
     input.knowledgeNotes.filter((n) => n.visibility === 'project').map((n) => [n.path, n])
   );
-  const activeWrites = input.contracts.flatMap((c) => c.policy.writes);
+
+  // Only truly active running contracts belonging to the current worktree count as active scope.
+  const activeWrites: string[] = input.activeContracts
+    ? input.activeContracts
+        .filter(
+          (c) =>
+            c.status === 'running' &&
+            (!input.currentWorktreeId || c.worktreeId === input.currentWorktreeId)
+        )
+        .flatMap((c) => [...c.writes])
+    : [];
+
   const specRuns = new Map<string, QualityRun[]>();
   for (const r of input.runs) {
     const list = specRuns.get(r.specId) ?? [];
@@ -398,7 +696,8 @@ export function computeImpact(input: {
   }
 
   const plannedAddIds = new Set(input.proposal?.addNodes.map((n) => n.id) ?? []);
-  const plannedModIds = new Set(input.proposal?.modifyNodes.map((n) => n.id) ?? []);
+  const plannedModMap = new Map((input.proposal?.modifyNodes ?? []).map((m) => [m.id, m]));
+  const plannedRemoveIds = new Set(input.proposal?.removeNodeIds ?? []);
   const plannedFiles = new Set<string>();
   for (const pn of input.proposal?.addNodes ?? []) {
     for (const f of pn.files) plannedFiles.add(normalizeFilePath(f));
@@ -408,24 +707,39 @@ export function computeImpact(input: {
   }
 
   const plannedImplemented: string[] = [];
+  const plannedPartial: string[] = [];
   const plannedMissing: string[] = [];
   const plannedModified: string[] = [];
+  const plannedRemoved: string[] = [];
   const unplannedAdditions: string[] = [];
   const unplannedModifications: string[] = [];
   const brokenReferences: string[] = [];
   const nodeStatuses: Record<string, NodeLiveStatus> = {};
 
-  for (const node of input.graph.nodes) {
-    const files = node.files.map(normalizeFilePath);
-    const hasDeleted = files.some((f) => deletedSet.has(f));
-    const hasAdded = files.some((f) => addedSet.has(f));
-    const hasModified = files.some((f) => modifiedSet.has(f) || dirtySet.has(f));
-    const nodeDivs = divsByTarget.get(node.id) ?? [];
+  const fileExistsNow = (f: string): boolean => {
+    if (deletedSet.has(f)) return false;
+    if (input.existingFiles) return input.existingFiles.has(f);
+    return addedSet.has(f) || modifiedSet.has(f);
+  };
 
-    // Derive quality status strictly from real Quality receipts.
+  const resolveQualityStatus = (
+    specIds: readonly string[]
+  ): { qualityStatus: NodeLiveStatus['qualityStatus']; qualityRunIds: string[] } => {
     let qualityStatus: NodeLiveStatus['qualityStatus'] = 'none';
     const qualityRunIds: string[] = [];
-    for (const specId of node.specIds) {
+    for (const specId of specIds) {
+      const liveState = input.currentQualityStates?.get(specId);
+      if (liveState) {
+        if (liveState.runId) qualityRunIds.push(liveState.runId);
+        if (liveState.state === 'blocked') {
+          qualityStatus = 'failed';
+        } else if (liveState.state === 'stale') {
+          if (qualityStatus !== 'failed') qualityStatus = 'stale';
+        } else if (liveState.state === 'done' || liveState.state === 'ready') {
+          if (qualityStatus === 'none') qualityStatus = 'passed';
+        }
+        continue;
+      }
       const runs = (specRuns.get(specId) ?? [])
         .slice()
         .sort((a, b) => b.finishedAt.localeCompare(a.finishedAt));
@@ -436,30 +750,84 @@ export function computeImpact(input: {
         if (qualityStatus !== 'failed') qualityStatus = 'invalidated';
       } else if (!allPassed(latest)) {
         qualityStatus = 'failed';
+      } else if (input.currentWorktreeId && latest.worktreeId !== input.currentWorktreeId) {
+        if (qualityStatus !== 'failed') qualityStatus = 'stale';
       } else if (qualityStatus === 'none') {
         qualityStatus = 'passed';
       }
     }
+    return { qualityStatus, qualityRunIds };
+  };
+
+  for (const node of input.graph.nodes) {
+    const files = node.files.map(normalizeFilePath);
+    const hasDeleted = files.some((f) => deletedSet.has(f));
+    const hasAdded = files.some((f) => addedSet.has(f));
+    const hasModified = files.some((f) => modifiedSet.has(f) || dirtySet.has(f));
+    const nodeDivs = divsByTarget.get(node.id) ?? [];
+    const { qualityStatus, qualityRunIds } = resolveQualityStatus(node.specIds);
 
     let impactStatus: ImpactStatus = 'unchanged';
-    if (
+    let evidenceNote: string | undefined;
+    if (plannedRemoveIds.has(node.id)) {
+      const remainingCount = files.filter((f) => fileExistsNow(f)).length;
+      if (files.length > 0 && remainingCount === 0) {
+        impactStatus = 'planned_removed';
+        plannedRemoved.push(node.id);
+        evidenceNote = 'all_files_removed';
+      } else {
+        impactStatus = 'planned_missing';
+        plannedMissing.push(node.id);
+        evidenceNote = 'pending_removal';
+      }
+    } else if (
       hasDeleted ||
       nodeDivs.some((d) => d.code === 'missing_file' || d.code === 'missing_symbol')
     ) {
       impactStatus = 'broken_reference';
       brokenReferences.push(node.id);
     } else if (plannedAddIds.has(node.id)) {
-      if (hasAdded || hasModified) {
-        impactStatus = 'planned_implemented';
-        plannedImplemented.push(node.id);
-      } else {
+      const presentCount = files.filter(fileExistsNow).length;
+      const changedCount = files.filter((f) => addedSet.has(f) || modifiedSet.has(f)).length;
+      if (files.length === 0 || presentCount === 0) {
         impactStatus = 'planned_missing';
         plannedMissing.push(node.id);
+      } else if (presentCount < files.length) {
+        impactStatus = 'planned_partial';
+        plannedPartial.push(node.id);
+        evidenceNote = 'partial_files_present';
+      } else {
+        impactStatus = 'planned_implemented';
+        plannedImplemented.push(node.id);
+        evidenceNote =
+          qualityStatus === 'passed'
+            ? 'verified_by_current_gate'
+            : changedCount > 0
+              ? 'present_in_worktree_unverified_by_gate'
+              : 'already_present_at_baseline';
       }
-    } else if (plannedModIds.has(node.id)) {
-      if (hasModified || hasAdded) {
+    } else if (plannedModMap.has(node.id)) {
+      const mod = plannedModMap.get(node.id)!;
+      const targetFiles =
+        mod.files && mod.files.length > 0 ? mod.files.map(normalizeFilePath) : files;
+      const deletedTarget = targetFiles.some((f) => deletedSet.has(f));
+      const changedTargets = targetFiles.filter(
+        (f) => modifiedSet.has(f) || addedSet.has(f) || dirtySet.has(f)
+      ).length;
+      if (deletedTarget) {
+        impactStatus = 'broken_reference';
+        brokenReferences.push(node.id);
+      } else if (targetFiles.length > 0 && changedTargets === targetFiles.length) {
         impactStatus = 'planned_modified';
         plannedModified.push(node.id);
+        evidenceNote =
+          qualityStatus === 'passed'
+            ? 'verified_by_current_gate'
+            : 'modified_in_worktree_unverified_by_gate';
+      } else if (changedTargets > 0) {
+        impactStatus = 'planned_partial';
+        plannedPartial.push(node.id);
+        evidenceNote = 'partial_files_modified';
       } else {
         impactStatus = 'planned_missing';
         plannedMissing.push(node.id);
@@ -489,6 +857,7 @@ export function computeImpact(input: {
       inActiveContractScope,
       divergences: nodeDivs,
       knowledgeLinks,
+      ...(evidenceNote ? { evidenceNote } : {}),
     };
   }
 
@@ -496,21 +865,40 @@ export function computeImpact(input: {
   for (const pn of input.proposal?.addNodes ?? []) {
     if (nodeStatuses[pn.id]) continue;
     const files = pn.files.map(normalizeFilePath);
-    const existsNow = files.some((f) => addedSet.has(f) || modifiedSet.has(f));
-    const impactStatus: ImpactStatus = existsNow ? 'planned_implemented' : 'planned_missing';
-    if (existsNow) plannedImplemented.push(pn.id);
-    else plannedMissing.push(pn.id);
+    const presentCount = files.filter(fileExistsNow).length;
+    const changedCount = files.filter((f) => addedSet.has(f) || modifiedSet.has(f)).length;
+    const { qualityStatus, qualityRunIds } = resolveQualityStatus(pn.specIds);
+    let impactStatus: ImpactStatus = 'planned_missing';
+    let evidenceNote: string | undefined;
+    if (files.length === 0 || presentCount === 0) {
+      impactStatus = 'planned_missing';
+      plannedMissing.push(pn.id);
+    } else if (presentCount < files.length) {
+      impactStatus = 'planned_partial';
+      plannedPartial.push(pn.id);
+      evidenceNote = 'partial_files_present';
+    } else {
+      impactStatus = 'planned_implemented';
+      plannedImplemented.push(pn.id);
+      evidenceNote =
+        qualityStatus === 'passed'
+          ? 'verified_by_current_gate'
+          : changedCount > 0
+            ? 'present_in_worktree_unverified_by_gate'
+            : 'already_present_at_baseline';
+    }
     nodeStatuses[pn.id] = {
       nodeId: pn.id,
       impactStatus,
-      modifiedInWorktree: existsNow,
-      qualityStatus: 'none',
-      qualityRunIds: [],
+      modifiedInWorktree: changedCount > 0,
+      qualityStatus,
+      qualityRunIds,
       inActiveContractScope: files.some((f) =>
         activeWrites.some((pattern) => globMatches(pattern, f))
       ),
       divergences: [],
       knowledgeLinks: [],
+      ...(evidenceNote ? { evidenceNote } : {}),
     };
   }
 
@@ -546,14 +934,19 @@ export function computeImpact(input: {
     branch: input.git.branch,
     headCommit: input.git.headCommit,
     baselineCommit: input.git.baselineCommit,
+    baselineValid: input.git.baselineValid,
+    ...(input.git.baselineWarning ? { baselineWarning: input.git.baselineWarning } : {}),
     proposalId: input.proposal?.id ?? null,
     dirtyFiles: [...dirtySet].sort(),
     addedFiles: [...addedSet].sort(),
     modifiedFiles: [...modifiedSet].sort(),
     deletedFiles: [...deletedSet].sort(),
+    renamedFiles: input.git.renamedFiles,
     plannedImplemented: [...new Set(plannedImplemented)].sort(),
+    plannedPartial: [...new Set(plannedPartial)].sort(),
     plannedMissing: [...new Set(plannedMissing)].sort(),
     plannedModified: [...new Set(plannedModified)].sort(),
+    plannedRemoved: [...new Set(plannedRemoved)].sort(),
     unplannedAdditions: [...new Set(unplannedAdditions)].sort(),
     unplannedModifications: [...new Set(unplannedModifications)].sort(),
     brokenReferences: [...new Set(brokenReferences)].sort(),

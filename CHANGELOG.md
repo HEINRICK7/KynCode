@@ -1,5 +1,14 @@
 # KynCode — Changelog
 
+## [0.12.1] - 2026-12-29
+
+### Fixed (Project Explorer audit remediation — all 26 items)
+- **Storage symlink security (#9, P1):** `LocalExplorerStore` walks and validates every ancestor directory with `lstat` + `realpath` containment and opens temp files with `O_CREAT | O_EXCL | O_NOFOLLOW` on both reads and writes.
+- **Scanner & validator contract (#8, #10, #11, #16, #22, #25):** safe edge IDs (`--`, `<= 128` chars), unlimited AST symbol extraction during verification (plus `unverified_symbols`/`partial_symbol_verification` warnings and missing-symbol checks even when a file exports 0 symbols), symlink-skipping with `coverage` telemetry, explicit `--from-scan` flag on `kyn arch apply`, and non-AST stack counts.
+- **Git impact & verification accuracy (#5, #6, #7, #17, #21, #24):** NUL-delimited Git rename/copy parsing (`R`/`C`), honest `baselineValid`/`baselineWarning` reporting, strict edge relation matching, per-file `planned_partial`/`planned_removed` evidence notes, active running current-worktree contract scoping, and live `QualityService.status()` checks (including `stale`).
+- **Atomic graph/workflow updates & live polling (#3, #4, #15, #18, #19, #20, #23):** layout computed/validated before saving graphs/workflows, per-proposal `proposalImpacts` synchronized with `--proposal`, true `projectProposalGraph` (`before`/`after`/`compare`/`delta`), non-overlapping sequence-guarded polling merging fresh server layouts while keeping intentional pins, explicit Knowledge/Intelligence error reporting, and ELK/clean-live caching.
+- **Explorer UI usability, navigation & accessibility (#1, #2, #12, #13, #14, #26):** automatic viewport `fitView` and compact grid layout for filtered subsets (`minZoom: 0.05`), domain overview drill-down + 1-hop neighborhood focus for large graphs, auto-clearing drawer on view/mode switches, unified searchable node+workflow dropdown with counts and empty state, collapsible mobile menu + overflow-safe tables (`390px`–`1440px`, single-row topbar at `1190px`), full Portuguese `Qualidade` view, `aria-pressed`, `aria-current`, and `:focus-visible`.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added
