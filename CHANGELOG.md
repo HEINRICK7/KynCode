@@ -1,5 +1,19 @@
 # KynCode — Changelog
 
+## [Unreleased]
+
+### Added
+- Language-agnostic **Autonomous Harness** modules ([docs/kyncode/autonomous-harness.md](docs/kyncode/autonomous-harness.md), zero new npm dependencies):
+  - Unified config & multi-provider routing (`kyn config init|show`, `kyn router plan`) with immutable `requireHumanMergeReview: true`.
+  - Decoupled Markdown memory journal (`kyn memory remember|recall|hook`) supporting `onSessionCompact`, `onCheckpoint`, and deduplicated `onGateFailure` hooks with BM25 lexical recall.
+  - Active Architecture Guard (`kyn arch guard`) supporting `hexagonal`, `modular-monolith`, `feature-sliced`, and `custom` presets, cycle detection, and frontend `domain/model` ← `api/generated` leak checks.
+  - Domain documentation consistency validator (`kyn domain-check`) and opt-in `kyn prepare --auto-domain-docs`.
+  - Contract sync & AI manual-edit protection (`kyn contracts check|sync`, `.kyncode/contracts.lock.json`).
+  - Tiered quality gates (`kyn gates plan|run --tier 1|2|3|all`) with domain-only coverage parsing (`lcov`, `coverage-summary-json`, `jacoco-xml`).
+  - Monorepo affected workspace calculator & runner (`kyn runner affected|verify`).
+  - Staged autonomous pipeline (`kyn pipeline start|list|status|advance|rollback|report`) with reversible Git checkpoints (`refs/kyncode/checkpoints/`), automatic rollback after persistent gate failure, `.kyncode/reports/pending-review.md`, and `.kyncode/reports/summary.md`.
+  - Explorer UI accountability card and red `#dc2626` highlighting on `arch-guard` violating edges.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added

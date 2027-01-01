@@ -70,6 +70,10 @@ export interface ExplorerLiveSources {
   intelligence: Pick<IntelligenceService, 'correlate'>;
 }
 
+export interface ExplorerAutonomousPort {
+  snapshot(): Promise<NonNullable<ExplorerSnapshot['autonomous']>>;
+}
+
 export class ExplorerService {
   constructor(
     private readonly projectName: string,
@@ -78,7 +82,8 @@ export class ExplorerService {
     private readonly gitImpact: GitImpactPort,
     private readonly layoutEngine: LayoutEnginePort,
     private readonly live: ExplorerLiveSources,
-    private readonly now: () => string
+    private readonly now: () => string,
+    private readonly autonomousPort?: ExplorerAutonomousPort
   ) {}
 
   async scan(): Promise<ArchScanResult> {
@@ -608,6 +613,15 @@ export class ExplorerService {
     const failedRuns = validRuns.filter((r) => !allPassed(r)).length;
     const invalidatedRuns = qualityHistory.runs.filter((r) => r.invalidReason !== null).length;
 
+    let autonomous: ExplorerSnapshot['autonomous'];
+    if (this.autonomousPort) {
+      try {
+        autonomous = await this.autonomousPort.snapshot();
+      } catch {
+        autonomous = undefined;
+      }
+    }
+
     return {
       schemaVersion: 1,
       generatedAt: this.now(),
@@ -656,6 +670,7 @@ export class ExplorerService {
       })),
       knowledge,
       intelligence,
+      ...(autonomous ? { autonomous } : {}),
     };
   }
 }

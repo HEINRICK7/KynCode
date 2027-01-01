@@ -167,3 +167,24 @@ Notes:
 - `arch verify` and `workflow verify` exit `1` on missing files, missing symbols, or stale digests.
 - `control dashboard --serve` binds strictly to `127.0.0.1`, accepts `GET`/`HEAD` only (`405` on mutations), and serves offline React Flow HTML with zero CDN calls.
 - Persistent files: `.kyncode/arch.{graph,workflows,layout}.json` and `.kyncode/arch.proposals/*.json`.
+
+## 11. Autonomous Harness (`feat/autonomous-harness`)
+
+```bash
+kyn config init [--preset hexagonal|modular-monolith|feature-sliced|custom] [--autonomous] [--force] [--project <path>]
+kyn config show [--project <path>]
+kyn router plan [--stage spec_domain_docs|domain_core|adapters_contracts|client_frontend_e2e] [--project <path>]
+kyn memory remember --category decision|convention|gate-failure --title "<t>" --summary "<s>" [--rationale "<r>"] [--context <bc>] [--tags a,b] [--project <path>]
+kyn memory recall "<query>" [--category <cat>] [--limit 10] [--max-chars 8000] [--project <path>]
+kyn memory hook <onSessionCompact|onCheckpoint|onGateFailure> --input <file|-> [--project <path>]
+kyn arch guard [--preset <preset>] [--source-root <dir>] [--no-cycles-check] [--project <path>]
+kyn domain-check [--touched a,b] [--project <path>]
+kyn contracts check [--project <path>]
+kyn contracts sync [--project <path>]
+kyn gates plan [--tier 1|2|3|all] [--project <path>]
+kyn gates run [--tier 1|2|3|all] [--project <path>]
+kyn runner affected [--base <ref>] [--all] [--project <path>]
+kyn runner verify [--base <ref>] [--all] [--project <path>]
+kyn pipeline start --name "<n>" --objective "<o>" [--autonomous] [--tasks a,b] [--project <path>]
+kyn pipeline list|status <id>|advance <id>|rollback <id>|report <id> [--project <path>]
+```

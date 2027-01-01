@@ -195,15 +195,25 @@ export function App({ initialData }: AppProps) {
       };
     });
 
+    const nodesById = new Map(filteredNodes.map((n) => [n.id, n]));
+    const guardViolations = data.autonomous?.archGuard.violations ?? [];
     const edges: CanvasEdgeInput[] = sourceEdges
       .filter((e) => visibleIds.has(e.from) && visibleIds.has(e.to))
-      .map((e) => ({
-        id: e.id,
-        source: e.from,
-        target: e.to,
-        label: e.label,
-        evidenceLevel: e.evidenceLevel,
-      }));
+      .map((e) => {
+        const fromFiles = nodesById.get(e.from)?.files ?? [];
+        const toFiles = nodesById.get(e.to)?.files ?? [];
+        const violation = guardViolations.some(
+          (v) => fromFiles.includes(v.fromFile) && toFiles.includes(v.toTarget)
+        );
+        return {
+          id: e.id,
+          source: e.from,
+          target: e.to,
+          label: e.label,
+          evidenceLevel: violation ? 'inconsistent' : e.evidenceLevel,
+          violation,
+        };
+      });
 
     return { nodes, edges };
   }, [
@@ -981,6 +991,94 @@ export function App({ initialData }: AppProps) {
                   </tbody>
                 </table>
               </section>
+
+              {data.autonomous && (
+                <section className="card">
+                  <h2>Harness Autônomo & Accountability</h2>
+                  <p style={{ margin: '0 0 10px', fontSize: 13, color: '#475569' }}>
+                    Preset: <strong>{data.autonomous.preset}</strong> · Arch Guard:{' '}
+                    <span
+                      className={`pill ${data.autonomous.archGuard.ok ? 'pill-ok' : 'pill-inconsistent'}`}
+                    >
+                      {data.autonomous.archGuard.ok
+                        ? 'OK'
+                        : `${data.autonomous.archGuard.violationCount} violações / ${data.autonomous.archGuard.cycleCount} ciclos`}
+                    </span>{' '}
+                    · Memória: {data.autonomous.memorySummary.decisions} decisões,{' '}
+                    {data.autonomous.memorySummary.conventions} convenções,{' '}
+                    {data.autonomous.memorySummary.gateFailures} falhas de gate
+                  </p>
+                  {data.autonomous.archGuard.violations.length > 0 && (
+                    <table className="data-table" style={{ marginBottom: 12 }}>
+                      <thead>
+                        <tr>
+                          <th>Regra</th>
+                          <th>Origem</th>
+                          <th>Detalhe</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {data.autonomous.archGuard.violations.map((v, i) => (
+                          <tr key={i}>
+                            <td>
+                              <span className="pill pill-inconsistent">{v.rule}</span>
+                            </td>
+                            <td className="mono">{v.fromFile}</td>
+                            <td>{v.message}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Pipeline</th>
+                        <th>Status</th>
+                        <th>Estágio atual</th>
+                        <th>Checkpoints</th>
+                        <th>Revisão humana</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.autonomous.pipelines.length === 0 ? (
+                        <tr>
+                          <td colSpan={5}>
+                            Nenhum pipeline registrado. Inicie com kyn pipeline start.
+                          </td>
+                        </tr>
+                      ) : (
+                        data.autonomous.pipelines.map((p) => (
+                          <tr key={p.id}>
+                            <td>
+                              <strong>{p.name}</strong>
+                              <div className="mono" style={{ fontSize: 11, color: '#526277' }}>
+                                {p.id.slice(0, 8)}
+                              </div>
+                            </td>
+                            <td>
+                              <span
+                                className={`pill ${p.status === 'completed' ? 'pill-ok' : p.status === 'needs_review' ? 'pill-warning' : 'pill-live'}`}
+                              >
+                                {p.status}
+                              </span>
+                            </td>
+                            <td className="mono">{p.currentStage ?? 'concluído'}</td>
+                            <td>{p.checkpoints}</td>
+                            <td>
+                              {p.readyForHumanMergeReview
+                                ? 'Pronto para merge review'
+                                : p.isolatedCount > 0
+                                  ? `${p.isolatedCount} isolada(s)`
+                                  : 'Em andamento'}
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </section>
+              )}
             </div>
           )}
 

@@ -1054,6 +1054,37 @@ export interface ExplorerKnowledgeNoteSummary {
   excerpt?: string;
 }
 
+export interface ExplorerAutonomousSummary {
+  configPresent: boolean;
+  preset: string;
+  archGuard: {
+    ok: boolean;
+    violationCount: number;
+    cycleCount: number;
+    violations: Array<{
+      rule: string;
+      kind: string;
+      fromFile: string;
+      toTarget: string;
+      message: string;
+    }>;
+  };
+  pipelines: Array<{
+    id: string;
+    name: string;
+    status: string;
+    currentStage: string | null;
+    checkpoints: number;
+    isolatedCount: number;
+    readyForHumanMergeReview: boolean;
+  }>;
+  memorySummary: {
+    decisions: number;
+    conventions: number;
+    gateFailures: number;
+  };
+}
+
 export interface ExplorerSnapshot {
   schemaVersion: 1;
   generatedAt: string;
@@ -1112,4 +1143,5 @@ export interface ExplorerSnapshot {
     }>;
     metrics: unknown;
   };
+  autonomous?: ExplorerAutonomousSummary;
 }

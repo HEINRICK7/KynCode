@@ -5,6 +5,10 @@ import { KnowledgeService } from '../../application/knowledge/service.js';
 import { MemoryService } from '../../application/memory/service.js';
 import type { ContextAttachment } from '../../domain/context/retrieval.js';
 import { LocalContextReader } from '../../infrastructure/context/local-context-reader.js';
+import {
+  checkProjectDomainDocs,
+  readDomainDocs,
+} from '../../infrastructure/context/domain-docs-reader.js';
 import { connectKnowledge } from '../../infrastructure/knowledge/workspace.js';
 import { openMemoryWorkspace } from '../../infrastructure/memory/workspace.js';
 import { connectQuality } from '../../infrastructure/quality/workspace.js';
@@ -39,6 +43,11 @@ export function registerContextCommands(program: Command): void {
       '--include-knowledge',
       'Opt-in: attach only current human-approved project knowledge passages that fit budget'
     )
+    .option(
+      '--auto-domain-docs',
+      'Opt-in: attach matching docs/domain/ context docs as untrusted data',
+      false
+    )
     .option('--max-knowledge-results <count>', 'Maximum approved knowledge passages (1-5)', '3')
     .option('--json', 'Emit prompt and provenance metadata as JSON')
     .option('--project <path>', 'Project/worktree root', process.cwd())
@@ -52,6 +61,7 @@ export function registerContextCommands(program: Command): void {
         checkpoint,
         spec,
         includeKnowledge,
+        autoDomainDocs,
         maxKnowledgeResults,
         json,
       }) => {
@@ -60,6 +70,12 @@ export function registerContextCommands(program: Command): void {
           new LocalContextReader(workspace.root, workspace.scope.kind === 'git')
         );
         const attachments: ContextAttachment[] = [];
+        if (autoDomainDocs) {
+          const domainDocs = await readDomainDocs(workspace.root);
+          for (const doc of domainDocs) {
+            attachments.push({ kind: 'domain-doc', id: doc.path, content: doc });
+          }
+        }
         let workflow: string | undefined;
         if (checkpoint !== undefined) {
           const memory = new MemoryService(workspace.repository, workspace.scope, randomUUID, () =>
@@ -202,4 +218,22 @@ export function registerContextCommands(program: Command): void {
         }
       }
     );
+
+  program
+    .command('domain-check')
+    .description('Check docs/domain/ bounded contexts, glossary definitions and duplicate terms')
+    .option('--touched <csv>', 'Comma-separated touched bounded context names')
+    .option('--project <path>', 'Project/worktree root', process.cwd())
+    .action(async ({ touched, project }) => {
+      const workspace = await openMemoryWorkspace(project);
+      const list = touched
+        ? String(touched)
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      const report = await checkProjectDomainDocs(workspace.root, list);
+      console.log(JSON.stringify(report, null, 2));
+      if (!report.ok) process.exitCode = 1;
+    });
 }

@@ -274,6 +274,36 @@ export interface ExplorerSnapshot {
       obsolescence?: { staleNotes?: number; stalenessRatio?: number | null };
     } | null;
   };
+  autonomous?: {
+    configPresent: boolean;
+    preset: string;
+    archGuard: {
+      ok: boolean;
+      violationCount: number;
+      cycleCount: number;
+      violations: Array<{
+        rule: string;
+        kind: string;
+        fromFile: string;
+        toTarget: string;
+        message: string;
+      }>;
+    };
+    pipelines: Array<{
+      id: string;
+      name: string;
+      status: string;
+      currentStage: string | null;
+      checkpoints: number;
+      isolatedCount: number;
+      readyForHumanMergeReview: boolean;
+    }>;
+    memorySummary: {
+      decisions: number;
+      conventions: number;
+      gateFailures: number;
+    };
+  };
 }
 
 export type ExplorerView = 'architecture' | 'workflows' | 'impact' | 'quality' | 'knowledge';

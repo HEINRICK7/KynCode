@@ -86,7 +86,9 @@ Revise a política e os arquivos gerados antes do commit no branch base. Os novo
 
 **Novo em 0.11:** [Intelligence Engine](docs/kyncode/intelligence.md) conecta Quality, Harness, Agent Control e Knowledge Engine via `kyn learning correlate | metrics | promote | advise` e `kyn knowledge audit`, transformando falhas recorrentes verificáveis em propostas deduplicadas com proveniência para revisão humana Ed25519 e orientação preventiva — sem LLM, banco de dados, autoaprovação, edição automática de políticas ou vazamento de notas privadas.
 
-**Novo em 0.12:** [Project Explorer](docs/kyncode/explorer.md) adiciona `kyn arch scan | apply | verify | propose | proposals | layout`, `kyn workflow list | show | apply | verify` e dashboard React Flow offline (`kyn control dashboard --out | --proposal | --serve`) com modos `Atual`/`Planejado`/`Comparação`, 5 visões, explicações `Negócio`/`Técnico`, layout determinístico `elkjs` somente em Node.js (`EPL-2.0 OR GPL-3.0-or-later`, ver [NOTICE](NOTICE.md)), detecção de divergências e coordenadas fixadas — sem CDN, sem execução de workflows e sem vazamento de notas privadas.
+**Novo em 0.12:** [Project Explorer](docs/kyncode/explorer.md) adiciona `kyn arch scan | apply | verify | propose | proposals | layout`, `kyn workflow list | show | apply | verify` e dashboard React Flow offline (`kyn control dashboard --out | --proposal | --serve`).
+
+**Harness Autônomo (`feat/autonomous-harness`):** [Harness Autônomo](docs/kyncode/autonomous-harness.md) adiciona `kyn config`, `kyn router`, `kyn memory remember|recall|hook`, `kyn arch guard`, `kyn domain-check`, `kyn contracts`, `kyn gates` (Tier 1/2/3 + cobertura focada em domínio), `kyn runner` e `kyn pipeline` (checkpoints reversíveis, rollback automático e relatórios assíncronos de accountability).
 
 Consulte `--help` em qualquer comando e o [índice de documentação](docs/README.md) para contratos e exemplos completos.
 
