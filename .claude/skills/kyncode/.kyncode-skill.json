@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "managedBy": "kyncode",
+  "skillId": "kyncode",
+  "target": "claude",
+  "kyncodeVersion": "0.12.0",
+  "files": {
+    "SKILL.md": "d799ca43680dafc6d2e4a7c9aa12690b0f02bf888062e1cd379336c673483a90",
+    "examples.md": "c4c379aa52c703bbe1f577e869635634aad276012cc0772ff2f2c8e22f78a97d",
+    "reference.md": "9d9a8d7b7f1a752585497a157d8fd461dc116091ea8ea6d7dfaea60f011bb0b8"
+  }
+}

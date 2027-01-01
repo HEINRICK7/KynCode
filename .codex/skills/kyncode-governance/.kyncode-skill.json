@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "managedBy": "kyncode",
+  "skillId": "kyncode-governance",
+  "target": "codex",
+  "kyncodeVersion": "0.12.0",
+  "files": {
+    "SKILL.md": "4774ec2b94997d4b98048e765c77d3ae7860dfd100d0cfa1407aa317280bcaab"
+  }
+}

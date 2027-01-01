@@ -13,8 +13,28 @@ Every JSON block below uses illustrative placeholders (never real credentials, p
   },
   "bridges": [
     { "path": "AGENTS.md", "ready": true },
-    { "path": "CLAUDE.md", "ready": true }
-  ]
+    { "path": "CLAUDE.md", "ready": true },
+    { "path": "GEMINI.md", "ready": true },
+    { "path": ".kiro/steering/kyncode.md", "ready": true }
+  ],
+  "kyncodeVersion": "0.12.0",
+  "scope": "project",
+  "skillsSource": "/path/to/KynCode/skills",
+  "profiles": ["generic", "codex", "claude", "kiro", "antigravity", "opencode", "orca"],
+  "integrations": {
+    "codex": {
+      "id": "codex",
+      "displayName": "Codex",
+      "profile": "codex",
+      "runtimeGatewaySupported": true,
+      "hooks": {
+        "path": "~/.codex/hooks.json",
+        "status": "present_preserved",
+        "modifiedByKyncode": false
+      }
+    }
+  },
+  "warnings": []
 }
 ```
 

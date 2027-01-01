@@ -18,6 +18,14 @@
       "source": {"kind": "local", "path": "skills/kyncode-governance/SKILL.md"}
     },
     {
+      "id": "kyncode-explorer",
+      "kind": "skill",
+      "description": "Discover, propose, update and verify Project Explorer visual architecture graphs and workflows",
+      "enabled": true,
+      "capabilities": ["map architecture evidence", "update visual workflows"],
+      "source": {"kind": "local", "path": "skills/kyncode-explorer/SKILL.md"}
+    },
+    {
       "id": "kyncode-design-review",
       "kind": "skill",
       "description": "Review UI consistency, accessibility and behavior with actual evidence",

@@ -7,6 +7,8 @@ const allowedPaths = new Set<string>([
   '.kyncode/governance.md',
   'AGENTS.md',
   'CLAUDE.md',
+  'GEMINI.md',
+  '.kiro/steering/kyncode.md',
   'sophiAgents/context/architecture.md',
   'sophiAgents/context/coding-patterns.md',
 ]);

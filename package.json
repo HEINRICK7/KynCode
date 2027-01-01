@@ -35,12 +35,13 @@
     "test:context:e2e": "node scripts/smoke-context.mjs",
     "test:harness:e2e": "node scripts/smoke-harness.mjs",
     "test:learning:e2e": "node scripts/smoke-learning.mjs",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e && npm run test:runtime:e2e && npm run test:knowledge:e2e && npm run test:intelligence:e2e && npm run test:explorer:e2e",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e && npm run test:runtime:e2e && npm run test:knowledge:e2e && npm run test:intelligence:e2e && npm run test:explorer:e2e && npm run test:integrations:e2e",
     "test:control:e2e": "node scripts/smoke-control.mjs",
     "test:runtime:e2e": "node scripts/smoke-runtime.mjs",
     "test:knowledge:e2e": "node scripts/smoke-knowledge.mjs",
     "test:intelligence:e2e": "node scripts/smoke-intelligence.mjs",
-    "test:explorer:e2e": "node scripts/smoke-explorer.mjs"
+    "test:explorer:e2e": "node scripts/smoke-explorer.mjs",
+    "test:integrations:e2e": "node scripts/smoke-integrations.mjs"
   },
   "keywords": [
     "agent-harness",

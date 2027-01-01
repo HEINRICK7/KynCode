@@ -28,7 +28,7 @@ try {
   mkdirSync(project);
   git('init', '-b', 'main');
   kyn(project, ['setup']);
-  git('add', '.kyncode/governance.md', 'AGENTS.md', 'CLAUDE.md');
+  git('add', '.');
   git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-m', 'governance');
   git('worktree', 'add', '-b', 'worker', worker);
   const draft = {

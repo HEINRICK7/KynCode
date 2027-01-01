@@ -13,7 +13,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 
 | Capacidade | O que entrega |
 | --- | --- |
-| Governança | Política versionável e integração não destrutiva com `AGENTS.md` e `CLAUDE.md` |
+| Governança | Política versionável e integração não destrutiva com `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.kiro/steering/kyncode.md` e skills reutilizáveis adaptadas |
 | Contexto | Seleção por tarefa com linhas de origem, relevância, hashes e orçamento estimado de tokens |
 | Memória | Checkpoints imutáveis e handoff entre worktrees de um mesmo clone Git |
 | Especificações | Critérios de aceitação associados a gates configurados |

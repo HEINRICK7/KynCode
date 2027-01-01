@@ -30,7 +30,11 @@ export function registerContextCommands(program: Command): void {
       'Prepare task-selective context for an existing coding agent (no model or agent execution)'
     )
     .requiredOption('--task <text>', 'Task description')
-    .option('--agent <profile>', 'generic, codex, claude, opencode, orca', 'generic')
+    .option(
+      '--agent <profile>',
+      'generic, codex, claude, kiro, antigravity, opencode, orca',
+      'generic'
+    )
     .option('--max-tokens <count>', 'Maximum estimated prompt tokens (UTF-8 bytes / 3)', '4000')
     .option('--global-policy <path>', 'Explicit reviewed global policy .md/.txt file')
     .option('--checkpoint <id>', 'Attach a specific local checkpoint')

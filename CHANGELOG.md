@@ -1,5 +1,14 @@
 # KynCode — Changelog
 
+## [Unreleased]
+
+### Added
+- Consolidated official integrations for **Codex**, **Claude Code**, **Kiro**, and **Antigravity** (`src/{domain,application,infrastructure}/integrations/`), distributing adapted copies of the central reusable skill catalog (`skills/{kyncode,kyncode-governance,kyncode-explorer,kyncode-design-review}`) with managed SHA-256 manifests (`.kyncode-skill.json`).
+- New central `kyncode-explorer` skill covering read-only `arch scan`, planned `arch propose`, evidence-based `arch apply`/`workflow apply`, and drift verification (`arch verify`/`workflow verify`).
+- Extended `kyn setup` and `kyn doctor` with `--agents <all|codex,claude,kiro,antigravity>`, `--scope <project|user|all>`, `--no-skills`, `--adopt-skills`, and `--skip-cli` while preserving existing custom instructions, frontmatter, locally modified/unmanaged skills, symlinks refusal, and read-only host hook inspection (`modifiedByKyncode: false`).
+- Added `kiro` and `antigravity` profiles across Context Engine and Harness, write-deny protections for `GEMINI.md`, `.kiro/**`, `.agents/**`, `.agent/**`, and `.gemini/**` in Agent Control, skill root allowances in Registry, and `kiro` agent-reviewer impersonation blocking in Knowledge and Learning engines.
+- Added [docs/kyncode/integrations.md](docs/kyncode/integrations.md), unit/integration tests (`tests/kyn-integrations.test.ts`), and E2E smoke test (`scripts/smoke-integrations.mjs`).
+
 ## [0.12.1] - 2026-12-29
 
 ### Fixed (Project Explorer audit remediation — all 26 items)

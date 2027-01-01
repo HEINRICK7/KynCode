@@ -20,7 +20,10 @@ export function registerHarnessCommands(program: Command) {
     .command('start')
     .description('Register an already managed agent execution; no agent launch')
     .requiredOption('--spec <id>', 'Specification ID')
-    .requiredOption('--agent <profile>', 'generic, codex, claude, opencode, orca')
+    .requiredOption(
+      '--agent <profile>',
+      'generic, codex, claude, kiro, antigravity, opencode, orca'
+    )
     .requiredOption('--session <label>', 'Explicit external session label, not a credential')
     .option('--max-attempts <count>', 'Total attempts including first', '3')
     .option(

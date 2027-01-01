@@ -14,7 +14,7 @@
 
 | Module | Reference |
 | --- | --- |
-| Governance and bridges | [Orca setup](kyncode/orca.md) |
+| Governance and bridges | [Orca setup](kyncode/orca.md) · [Official agent integrations](kyncode/integrations.md) |
 | Context Engine | [Corpus, budgets, provenance](kyncode/context.md) |
 | Knowledge Engine | [Read-only Markdown/Obsidian vaults, isolation, deterministic search](kyncode/knowledge.md) |
 | Intelligence Engine | [Recurring failure correlation, deduplicated promotion, audit, preventive advise](kyncode/intelligence.md) |

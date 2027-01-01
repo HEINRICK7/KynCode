@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "managedBy": "kyncode",
+  "skillId": "kyncode-governance",
+  "target": "shared",
+  "kyncodeVersion": "0.12.0",
+  "files": {
+    "SKILL.md": "fae229be585f423e6affe539e6955536103100c5b8d9f7952ef2545d3c064e9e"
+  }
+}

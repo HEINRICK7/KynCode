@@ -147,7 +147,15 @@ describe('local memory workflow', () => {
       const wt = join(dir, 'worker');
       await repo(main);
       await bootstrapGovernance(new NodeProjectFiles(main));
-      git(main, 'add', '.kyncode/governance.md', 'AGENTS.md', 'CLAUDE.md');
+      git(
+        main,
+        'add',
+        '.kyncode/governance.md',
+        'AGENTS.md',
+        'CLAUDE.md',
+        'GEMINI.md',
+        '.kiro/steering/kyncode.md'
+      );
       git(
         main,
         '-c',

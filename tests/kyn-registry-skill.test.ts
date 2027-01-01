@@ -34,11 +34,26 @@ describe('Universal kyncode skill and registry integration', () => {
     }
   });
 
-  it('registers all three local skills cleanly in .kyncode/registry.json', async () => {
+  it('provides valid frontmatter and size for kyncode-explorer skill', () => {
+    const explorerPath = join(repoRoot, 'skills', 'kyncode-explorer', 'SKILL.md');
+    const raw = readFileSync(explorerPath, 'utf8');
+    expect(raw.split('\n').length).toBeLessThan(500);
+    expect(Buffer.byteLength(raw, 'utf8')).toBeLessThan(64_000);
+    expect(raw).toMatch(/^---\nname: kyncode-explorer\ndescription: .+\n---\n/s);
+    expect(raw).toContain('kyn arch propose');
+    expect(raw).toContain('kyn workflow verify');
+  });
+
+  it('registers all four local skills cleanly in .kyncode/registry.json', async () => {
     const registry = await connectRegistry(repoRoot);
     const entries = await registry.list();
     const ids = entries.map((e) => e.id).sort();
-    expect(ids).toEqual(['kyncode', 'kyncode-design-review', 'kyncode-governance']);
+    expect(ids).toEqual([
+      'kyncode',
+      'kyncode-design-review',
+      'kyncode-explorer',
+      'kyncode-governance',
+    ]);
     for (const entry of entries) {
       expect(entry.kind).toBe('skill');
       expect(entry.sourceSha256).toMatch(/^[a-f0-9]{64}$/);

@@ -22,6 +22,9 @@ const profiles: Record<string, string> = {
   generic: 'Use the project instructions and verify the current workspace before editing.',
   codex: 'Use the current worktree and its AGENTS.md; verify the workspace before editing.',
   claude: 'Use the current worktree and its CLAUDE.md; verify the workspace before editing.',
+  kiro: 'Use the current worktree, .kiro/steering/kyncode.md and AGENTS.md; preserve existing Kiro hooks and verify the workspace before editing.',
+  antigravity:
+    'Use the current worktree, GEMINI.md, AGENTS.md and .agents/skills; preserve existing Antigravity hooks and verify the workspace before editing.',
   opencode:
     'Use the current worktree and its project instructions; verify the workspace before editing.',
   orca: 'Use the agent already running in the Orca worktree. Reconcile branch, files and reported handoffs before editing.',
