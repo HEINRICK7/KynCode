@@ -7,7 +7,7 @@ KynCode é um harness local-first para quem já usa Orca, Codex, Claude Code, Op
 [English](README.md) · [Primeiros passos](docs/quickstart.md) · [Documentação](docs/README.md) · [Arquitetura](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Prévia de desenvolvimento — v0.12.0.** A CLI, os fluxos entre worktrees, o Knowledge Engine endurecido, revisões Ed25519 de Learning sob autoridade compartilhada, o Intelligence Engine baseado em evidências e o **Project Explorer** offline (`kyn arch`, `kyn workflow`, dashboard React Flow + `elkjs` somente em Node.js) estão implementados e testados automaticamente. A próxima prioridade é adoção diária e medição em projetos reais (NaConta, Plantoo, Visada Insights); a validação ao vivo dos hooks nativos de Codex/Claude ainda está pendente. O pacote não foi publicado no npm.
+> **Prévia de desenvolvimento — v0.14.0.** A CLI local, fluxos entre worktrees, Knowledge Engine endurecido, Learning Ed25519 sob autoridade compartilhada, Intelligence Engine, **Project Explorer** (com diff por bounded context e `--serve --review-actions` protegido por CSRF), **Harness Autônomo** (`config init --detect`, JSON Schema, memória Markdown+BM25, `arch guard` ativo em TS/JS/Java/Kotlin/Python/Go/Rust, `domain-check`, `contracts diff` semântico OpenAPI, gates em 3 tiers com cobertura/mutação focadas em domínio, runner de monorepo, pipeline com rollback automático), **MCP stdio server** (`kyn mcp serve`), signer OpenSSH `ssh-agent`/sshsig (`kyn signer`), GitHub Action composta, hook `pre-push` e métricas de ROI (`kyn metrics report`, `kyn router plan --data-driven`) estão implementados e testados automaticamente.
 
 ## O que o KynCode resolve?
 

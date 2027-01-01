@@ -1,5 +1,15 @@
 # KynCode — Changelog
 
+## [0.14.0] - 2027-01-01
+
+### Added
+- **Zero-friction onboarding:** `kyn config init --detect` (reads `package.json`, `pnpm-workspace.yaml`, `pom.xml`, `build.gradle`, `pyproject.toml`, `go.mod`, `Cargo.toml`, OpenAPI specs, Stryker, and LCOV), 5 curated templates (`--template`), `kyn config validate`, Draft 2020-12 JSON Schema (`kyn config schema` + committed `schemas/kyncode.config.schema.json`), `doctor` skill `versionDrift` warnings, standalone `npm pack` readiness (removed `private: true`, added `schemas` to `files`), and `scripts/smoke-pack.mjs`.
+- **Thin local MCP stdio server:** `kyn mcp serve [--read-only]`, `kyn mcp tools`, and `kyn mcp config` exposing 15 typed JSON-RPC 2.0 MCP tools (`2025-03-26`) without shell dependency or bypassing guardrails.
+- **Explorer accountability & CSRF assisted review:** bounded-context diff table + domain coverage delta in `Qualidade`, plus opt-in `kyn control dashboard --serve --review-actions` with per-session `X-KynCode-CSRF` (`timingSafeEqual`), strict loopback Host/Origin checks, `POST /api/review/feedback` (writes to `.kyncode/memory/decisions.md`), and `POST /api/review/approve-challenge`. Default `--serve` stays strictly read-only (`405`), and static offline HTML omits tokens (`< 750KB`).
+- **Enterprise contracts, domain mutation testing & multi-language parsers:** semantic OpenAPI 3.x breaking-change diff (`kyn contracts diff` + baseline snapshot on `contracts sync`), optional Tier 3 Stryker JSON / PIT XML mutation testing filtered strictly to `domainGlobs`, and comment-stripping, multi-line, cross-file import parsers for Java, Kotlin, Python, Go, and Rust with an optional plugin registry (`registerLanguageImportParser`).
+- **OS signer (`ssh-agent`/sshsig), reusable GitHub Action, managed `pre-push` hook & ROI metrics:** `kyn signer status|sign|verify` (OpenSSH `ssh-keygen -Y` + `ssh-agent` `-U` mode + Ed25519 PEM), `.github/actions/kyncode-gates/action.yml`, non-destructive `kyn hooks status|install --pre-push`, `kyn metrics report [--markdown] [--out]`, and `kyn router plan --data-driven`.
+- Added 4 unit test suites and `scripts/smoke-platform.mjs` (`test:platform:e2e`) wired into `verify` and GitHub Actions CI.
+
 ## [0.13.0] - 2027-01-01
 
 ### Added

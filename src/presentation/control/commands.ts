@@ -1,6 +1,11 @@
 import { writeFile } from 'node:fs/promises';
 import type { Command } from 'commander';
-import { startExplorerLiveServer } from '../../infrastructure/explorer/live-server.js';
+import { LocalGitImpact } from '../../infrastructure/explorer/git-impact.js';
+import {
+  buildChallengeDigest,
+  startExplorerLiveServer,
+} from '../../infrastructure/explorer/live-server.js';
+import { connectMemoryJournal } from '../../infrastructure/memory/journal-store.js';
 import { connectExplorer } from '../../infrastructure/explorer/workspace.js';
 import { connectRuntime } from '../../infrastructure/runtime/workspace.js';
 import { connectControl } from '../../infrastructure/control/workspace.js';
@@ -129,16 +134,72 @@ export function registerControlCommands(program: Command) {
       .option('--out <file>', 'Write offline HTML snapshot to a file instead of stdout')
       .option('--proposal <id>', 'Select a planned architecture proposal for comparison')
       .option('--serve', 'Optional read-only live refresh server bound strictly to 127.0.0.1')
+      .option(
+        '--review-actions',
+        'Enable CSRF-protected local review feedback and Ed25519 challenge actions (only with --serve)',
+        false
+      )
       .option('--port <number>', 'Port for --serve', '4310')
-  ).action(async ({ project, out, proposal, serve, port }) => {
+  ).action(async ({ project, out, proposal, serve, reviewActions, port }) => {
     const explorer = await connectExplorer(project);
     if (serve) {
+      const reviewHandler = reviewActions
+        ? {
+            async onFeedback(input: { title: string; summary: string; boundedContext?: string }) {
+              const journal = await connectMemoryJournal(project);
+              const res = await journal.save({
+                category: 'decision',
+                title: input.title || 'Feedback de revisão humana',
+                summary: input.summary,
+                boundedContext: input.boundedContext ?? null,
+                tags: ['human-review', 'dashboard-feedback'],
+              });
+              return { id: res.entry.id, category: res.entry.category };
+            },
+            async onApproveChallenge(input: { targetId: string; note: string }) {
+              const at = new Date().toISOString();
+              const gitState = await new LocalGitImpact(project).inspect().catch(() => ({
+                branch: 'unknown',
+                headCommit: 'no-head',
+                dirtyFiles: [] as string[],
+              }));
+              const dirtyDigest = buildChallengeDigest([...gitState.dirtyFiles].sort().join('\n'));
+              const challenge = [
+                'kyncode:dashboard-review-challenge:v1',
+                `target=${input.targetId}`,
+                `branch=${gitState.branch}`,
+                `head=${gitState.headCommit}`,
+                `dirtyDigest=${dirtyDigest}`,
+                `dirtyCount=${gitState.dirtyFiles.length}`,
+                `at=${at}`,
+                `note=${input.note || 'Approved via Explorer review panel'}`,
+              ].join('\n');
+              const digest = buildChallengeDigest(challenge);
+              return {
+                challenge,
+                digest,
+                commandHint:
+                  'Salve o desafio em challenge.txt e assine com: kyn signer sign --input challenge.txt --key <chave-ssh-ou-pem> --out approval.sig',
+              };
+            },
+          }
+        : undefined;
       const started = await startExplorerLiveServer({
         port: Number(port),
         getSnapshot: () => explorer.buildSnapshot({ liveMode: true, proposalId: proposal }),
-        renderHtml: (snap) => renderExplorerDashboard(snap),
+        renderHtml: (snap, token) => renderExplorerDashboard(snap, token),
+        reviewActions: reviewHandler,
       });
-      console.log(JSON.stringify({ mode: 'read-only-local-live', url: started.url }, null, 2));
+      console.log(
+        JSON.stringify(
+          {
+            mode: reviewActions ? 'local-live-review-csrf' : 'read-only-local-live',
+            url: started.url,
+          },
+          null,
+          2
+        )
+      );
       return;
     }
     const snapshot = await explorer.buildSnapshot({ liveMode: false, proposalId: proposal });

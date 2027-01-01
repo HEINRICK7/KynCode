@@ -191,6 +191,14 @@ export function App({ initialData }: AppProps) {
       initialData.proposals[0]?.id ??
       ''
   );
+  const [reviewFeedback, setReviewFeedback] = useState('');
+  const [reviewContext, setReviewContext] = useState('');
+  const [reviewStatusMsg, setReviewStatusMsg] = useState<string | null>(null);
+  const [reviewChallenge, setReviewChallenge] = useState<{
+    challenge: string;
+    digest: string;
+    commandHint: string;
+  } | null>(null);
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
   const [layouts, setLayouts] = useState<Record<string, Record<string, LayoutNodePosition>>>(
     initialData.effectiveLayouts
@@ -1796,6 +1804,196 @@ export function App({ initialData }: AppProps) {
                       )}
                     </tbody>
                   </table>
+                  {(data.autonomous.boundedContextDiffs?.length ?? 0) > 0 && (
+                    <div style={{ marginTop: 14 }}>
+                      <h3 style={{ margin: '0 0 8px', fontSize: 13 }}>
+                        Diff por Bounded Context
+                        {data.autonomous.latestDomainCoveragePct !== null &&
+                          data.autonomous.latestDomainCoveragePct !== undefined && (
+                            <span style={{ marginLeft: 8, fontWeight: 500, color: '#475569' }}>
+                              · Cobertura domínio: {data.autonomous.latestDomainCoveragePct}%
+                              {data.autonomous.domainCoverageDeltaPct !== null &&
+                              data.autonomous.domainCoverageDeltaPct !== undefined
+                                ? ` (${data.autonomous.domainCoverageDeltaPct >= 0 ? '+' : ''}${data.autonomous.domainCoverageDeltaPct}pp)`
+                                : ''}
+                            </span>
+                          )}
+                      </h3>
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Contexto</th>
+                            <th>Arquivos alterados</th>
+                            <th>Violações</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {data.autonomous.boundedContextDiffs!.map((bc) => (
+                            <tr key={bc.context}>
+                              <td className="mono">{bc.context}</td>
+                              <td className="mono" style={{ fontSize: 11 }}>
+                                {bc.files.length} ({bc.files.slice(0, 3).join(', ')}
+                                {bc.files.length > 3 ? ', …' : ''})
+                              </td>
+                              <td>
+                                <span
+                                  className={`pill ${bc.violationCount > 0 ? 'pill-inconsistent' : 'pill-ok'}`}
+                                >
+                                  {bc.violationCount}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {data.liveMode && data.autonomous.reviewActionsEnabled && (
+                    <div
+                      style={{
+                        marginTop: 14,
+                        paddingTop: 12,
+                        borderTop: '1px solid #e2e8f0',
+                        display: 'grid',
+                        gap: 8,
+                      }}
+                    >
+                      <h3 style={{ margin: 0, fontSize: 13 }}>
+                        Revisão assistida local (protegida por CSRF)
+                      </h3>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                        <input
+                          type="text"
+                          value={reviewContext}
+                          onChange={(e) => setReviewContext(e.target.value)}
+                          placeholder="Bounded context (opcional)"
+                          style={{
+                            padding: '6px 10px',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 6,
+                            fontSize: 12,
+                          }}
+                        />
+                        <input
+                          type="text"
+                          value={reviewFeedback}
+                          onChange={(e) => setReviewFeedback(e.target.value)}
+                          placeholder="Feedback para .kyncode/memory/decisions.md"
+                          style={{
+                            flex: 1,
+                            minWidth: 220,
+                            padding: '6px 10px',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 6,
+                            fontSize: 12,
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={async () => {
+                            const token = (
+                              window as unknown as { __KYNCODE_REVIEW_TOKEN__?: string }
+                            ).__KYNCODE_REVIEW_TOKEN__;
+                            if (!token || !reviewFeedback.trim()) return;
+                            try {
+                              const res = await fetch('/api/review/feedback', {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  'X-KynCode-CSRF': token,
+                                },
+                                body: JSON.stringify({
+                                  title: 'Feedback de revisão no Explorer',
+                                  summary: reviewFeedback.trim(),
+                                  boundedContext: reviewContext.trim() || undefined,
+                                }),
+                              });
+                              const body = (await res.json()) as {
+                                ok?: boolean;
+                                saved?: { id: string };
+                                error?: string;
+                              };
+                              if (!res.ok || !body.ok) {
+                                setReviewStatusMsg(body.error ?? 'Falha ao salvar feedback.');
+                                return;
+                              }
+                              setReviewFeedback('');
+                              setReviewStatusMsg(
+                                `Feedback salvo em .kyncode/memory/decisions.md (${body.saved?.id.slice(0, 8)}).`
+                              );
+                            } catch {
+                              setReviewStatusMsg('Erro de rede local ao enviar feedback.');
+                            }
+                          }}
+                        >
+                          Devolver com Feedback (Memória)
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          onClick={async () => {
+                            const token = (
+                              window as unknown as { __KYNCODE_REVIEW_TOKEN__?: string }
+                            ).__KYNCODE_REVIEW_TOKEN__;
+                            if (!token) return;
+                            try {
+                              const res = await fetch('/api/review/approve-challenge', {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  'X-KynCode-CSRF': token,
+                                },
+                                body: JSON.stringify({
+                                  targetId: data.project,
+                                  note: reviewFeedback.trim() || 'Revisão via Project Explorer',
+                                }),
+                              });
+                              const body = (await res.json()) as {
+                                ok?: boolean;
+                                challenge?: string;
+                                digest?: string;
+                                commandHint?: string;
+                                error?: string;
+                              };
+                              if (!res.ok || !body.ok) {
+                                setReviewStatusMsg(body.error ?? 'Falha ao gerar desafio.');
+                                return;
+                              }
+                              setReviewChallenge({
+                                challenge: body.challenge ?? '',
+                                digest: body.digest ?? '',
+                                commandHint: body.commandHint ?? '',
+                              });
+                            } catch {
+                              setReviewStatusMsg('Erro de rede local ao gerar desafio.');
+                            }
+                          }}
+                        >
+                          Gerar Desafio Ed25519
+                        </button>
+                      </div>
+                      {reviewStatusMsg && (
+                        <div style={{ fontSize: 12, color: '#14613a' }}>{reviewStatusMsg}</div>
+                      )}
+                      {reviewChallenge && (
+                        <pre
+                          className="mono"
+                          style={{
+                            margin: 0,
+                            padding: 10,
+                            background: '#f8fafc',
+                            border: '1px solid #cbd5e1',
+                            borderRadius: 6,
+                            fontSize: 11,
+                            overflowX: 'auto',
+                          }}
+                        >
+                          {`${reviewChallenge.challenge}\ndigest=${reviewChallenge.digest}\n\n${reviewChallenge.commandHint}`}
+                        </pre>
+                      )}
+                    </div>
+                  )}
                 </section>
               )}
             </div>

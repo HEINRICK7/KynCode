@@ -3,7 +3,7 @@
   "managedBy": "kyncode",
   "skillId": "kyncode-design-review",
   "target": "claude",
-  "kyncodeVersion": "0.13.0",
+  "kyncodeVersion": "0.14.0",
   "files": {
     "SKILL.md": "3cec59a7f098dc446e699803cd00e0ec7b9729eaa96c254a419388fe48441874"
   }

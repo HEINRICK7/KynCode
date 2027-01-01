@@ -94,6 +94,8 @@ export interface SkillCheckItem {
   target: SkillTargetId;
   status: SkillSyncStatus;
   ready: boolean;
+  installedVersion?: string | null;
+  versionDrift?: boolean;
 }
 
 export interface SkillDirCheck {
@@ -347,11 +349,16 @@ export class IntegrationService {
         existing,
         false
       );
+      const installedVersion = existing.manifest?.kyncodeVersion ?? null;
+      const versionDrift =
+        installedVersion !== null && installedVersion !== this.skillSource.version;
       skills.push({
         skillId: bundle.id,
         target,
         status,
         ready: status === 'up_to_date',
+        installedVersion,
+        versionDrift,
       });
     }
     return {
@@ -410,6 +417,10 @@ export class IntegrationService {
           } else if (item.status === 'unmanaged_conflict') {
             addWarning(
               `Unmanaged skill conflict at ${dir.path}/${item.skillId}; use --adopt-skills after review.`
+            );
+          } else if (item.versionDrift) {
+            addWarning(
+              `Skill version drift at ${dir.path}/${item.skillId}: installed ${item.installedVersion} vs CLI ${this.skillSource.version}; re-run kyn setup.`
             );
           }
         }

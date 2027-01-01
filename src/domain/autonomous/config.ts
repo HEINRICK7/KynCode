@@ -60,9 +60,18 @@ export interface DomainCoverageConfig {
   minLinePct: number;
 }
 
+export interface MutationGateConfig {
+  enabled: boolean;
+  tool: 'stryker-json' | 'pit-xml';
+  reportPath: string;
+  domainGlobs: string[];
+  minScorePct: number;
+}
+
 export interface ContractsConfig {
   triggerPaths: string[];
   protectedPaths: string[];
+  openApiSpecPath?: string | null;
   specGenerator: SafeCommandSpec | null;
   clientGenerator: SafeCommandSpec | null;
 }
@@ -81,6 +90,7 @@ export interface StageRouteSpec {
 }
 
 export interface KynUnifiedConfig {
+  $schema?: string;
   schemaVersion: 1;
   execution: {
     autonomousMode: boolean;
@@ -106,6 +116,7 @@ export interface KynUnifiedConfig {
     tier2: SafeCommandSpec[];
     tier3: SafeCommandSpec[];
     domainCoverage: DomainCoverageConfig | null;
+    mutation?: MutationGateConfig | null;
   };
   contracts: ContractsConfig | null;
   monorepo: {
@@ -284,6 +295,7 @@ export function defaultUnifiedConfig(
       tier2: [],
       tier3: [],
       domainCoverage: null,
+      mutation: null,
     },
     contracts: null,
     monorepo: {
@@ -339,12 +351,42 @@ function validateDomainCoverage(input: unknown): DomainCoverageConfig | null {
   return { enabled: input.enabled, format: input.format, reportPath, domainGlobs, minLinePct };
 }
 
+function validateMutationGate(input: unknown): MutationGateConfig | null {
+  if (input === undefined || input === null) return null;
+  if (!isRecord(input)) throw new Error('Invalid gates.mutation.');
+  rejectUnknownKeys(
+    input,
+    ['enabled', 'tool', 'reportPath', 'domainGlobs', 'minScorePct'],
+    'gates.mutation'
+  );
+  if (typeof input.enabled !== 'boolean') throw new Error('Invalid mutation.enabled.');
+  if (input.tool !== 'stryker-json' && input.tool !== 'pit-xml') {
+    throw new Error('Invalid mutation.tool: expected stryker-json or pit-xml.');
+  }
+  const reportPath = validateSafeRelativePath(input.reportPath, 'mutation.reportPath');
+  if (
+    !Array.isArray(input.domainGlobs) ||
+    !input.domainGlobs.length ||
+    input.domainGlobs.length > 20
+  ) {
+    throw new Error('Invalid mutation.domainGlobs.');
+  }
+  const domainGlobs = input.domainGlobs.map((g) =>
+    validateSafeRelativePath(g, 'mutation.domainGlobs', true)
+  );
+  const minScorePct = Number(input.minScorePct);
+  if (!Number.isFinite(minScorePct) || minScorePct < 0 || minScorePct > 100) {
+    throw new Error('Invalid mutation.minScorePct: expected 0..100.');
+  }
+  return { enabled: input.enabled, tool: input.tool, reportPath, domainGlobs, minScorePct };
+}
+
 function validateContracts(input: unknown): ContractsConfig | null {
   if (input === undefined || input === null) return null;
   if (!isRecord(input)) throw new Error('Invalid contracts config.');
   rejectUnknownKeys(
     input,
-    ['triggerPaths', 'protectedPaths', 'specGenerator', 'clientGenerator'],
+    ['triggerPaths', 'protectedPaths', 'openApiSpecPath', 'specGenerator', 'clientGenerator'],
     'contracts'
   );
   if (!Array.isArray(input.triggerPaths) || input.triggerPaths.length > 40) {
@@ -360,6 +402,14 @@ function validateContracts(input: unknown): ContractsConfig | null {
     protectedPaths: input.protectedPaths.map((p) =>
       validateSafeRelativePath(p, 'contracts.protectedPaths', true)
     ),
+    ...(input.openApiSpecPath !== undefined && input.openApiSpecPath !== null
+      ? {
+          openApiSpecPath: validateSafeRelativePath(
+            input.openApiSpecPath,
+            'contracts.openApiSpecPath'
+          ),
+        }
+      : { openApiSpecPath: null }),
     specGenerator:
       input.specGenerator === null || input.specGenerator === undefined
         ? null
@@ -411,6 +461,7 @@ export function validateUnifiedConfig(input: unknown): KynUnifiedConfig {
   rejectUnknownKeys(
     input,
     [
+      '$schema',
       'schemaVersion',
       'execution',
       'memory',
@@ -423,6 +474,20 @@ export function validateUnifiedConfig(input: unknown): KynUnifiedConfig {
     'config'
   );
   if (input.schemaVersion !== 1) throw new Error('Unsupported config schemaVersion (expected 1).');
+  const schemaRef =
+    input.$schema === undefined
+      ? undefined
+      : (() => {
+          if (
+            typeof input.$schema !== 'string' ||
+            !input.$schema.trim() ||
+            input.$schema.length > 300
+          ) {
+            throw new Error('Invalid $schema field.');
+          }
+          assertContextText(input.$schema);
+          return input.$schema.trim();
+        })();
 
   const execRaw = isRecord(input.execution) ? input.execution : {};
   rejectUnknownKeys(
@@ -479,7 +544,7 @@ export function validateUnifiedConfig(input: unknown): KynUnifiedConfig {
   }
 
   const gatesRaw = isRecord(input.gates) ? input.gates : {};
-  rejectUnknownKeys(gatesRaw, ['tier1', 'tier2', 'tier3', 'domainCoverage'], 'gates');
+  rejectUnknownKeys(gatesRaw, ['tier1', 'tier2', 'tier3', 'domainCoverage', 'mutation'], 'gates');
 
   const monoRaw = isRecord(input.monorepo) ? input.monorepo : {};
   rejectUnknownKeys(monoRaw, ['workspaces'], 'monorepo');
@@ -523,6 +588,7 @@ export function validateUnifiedConfig(input: unknown): KynUnifiedConfig {
   }
 
   return {
+    ...(schemaRef !== undefined ? { $schema: schemaRef } : {}),
     schemaVersion: 1,
     execution: {
       autonomousMode: Boolean(execRaw.autonomousMode ?? false),
@@ -543,7 +609,9 @@ export function validateUnifiedConfig(input: unknown): KynUnifiedConfig {
       sourceRoot:
         archRaw.sourceRoot === undefined
           ? 'src'
-          : validateSafeRelativePath(archRaw.sourceRoot, 'architecture.sourceRoot'),
+          : archRaw.sourceRoot === '.'
+            ? '.'
+            : validateSafeRelativePath(archRaw.sourceRoot, 'architecture.sourceRoot'),
       domainDocsPath:
         archRaw.domainDocsPath === undefined
           ? 'docs/domain'
@@ -566,6 +634,7 @@ export function validateUnifiedConfig(input: unknown): KynUnifiedConfig {
       tier2: validateCommandList(gatesRaw.tier2, 'gates.tier2'),
       tier3: validateCommandList(gatesRaw.tier3, 'gates.tier3'),
       domainCoverage: validateDomainCoverage(gatesRaw.domainCoverage),
+      mutation: validateMutationGate(gatesRaw.mutation),
     },
     contracts: validateContracts(input.contracts),
     monorepo: {

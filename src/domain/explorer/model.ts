@@ -1111,6 +1111,14 @@ export interface ExplorerAutonomousSummary {
     conventions: number;
     gateFailures: number;
   };
+  boundedContextDiffs?: Array<{
+    context: string;
+    files: string[];
+    violationCount: number;
+  }>;
+  latestDomainCoveragePct?: number | null;
+  domainCoverageDeltaPct?: number | null;
+  reviewActionsEnabled?: boolean;
 }
 
 export interface ExplorerSnapshot {

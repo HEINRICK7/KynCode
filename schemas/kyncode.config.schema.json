@@ -1,0 +1,785 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/HEINRICK7/KynCode/main/schemas/kyncode.config.schema.json",
+  "title": "KynCode Unified Harness Configuration",
+  "description": "Schema for .kyncode/config.json (or kyn.config.json). Enables IDE autocomplete, inline validation, tiered gates, architecture guardrails, OpenAPI contracts, and staged autonomous pipelines.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "maxLength": 300
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "autonomousMode": {
+          "type": "boolean",
+          "default": false
+        },
+        "maxAutoFixRetries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "default": 3
+        },
+        "rollbackOnFailure": {
+          "type": "boolean",
+          "default": true
+        },
+        "requireHumanMergeReview": {
+          "const": true,
+          "description": "Security invariant: cannot be disabled."
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "dir": {
+          "type": "string",
+          "default": ".kyncode/memory"
+        },
+        "hooks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "onSessionCompact",
+              "onCheckpoint",
+              "onGateFailure"
+            ]
+          },
+          "uniqueItems": true
+        }
+      }
+    },
+    "architecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "preset": {
+          "type": "string",
+          "enum": [
+            "hexagonal",
+            "modular-monolith",
+            "feature-sliced",
+            "custom"
+          ],
+          "default": "hexagonal"
+        },
+        "sourceRoot": {
+          "type": "string",
+          "default": "src"
+        },
+        "domainDocsPath": {
+          "type": "string",
+          "default": "docs/domain"
+        },
+        "forbidCycles": {
+          "type": "boolean",
+          "default": true
+        },
+        "rules": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "from",
+              "disallow"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "from": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "disallow": {
+                "type": "array",
+                "maxItems": 40,
+                "items": {
+                  "type": "string",
+                  "maxLength": 240
+                }
+              },
+              "allowOnly": {
+                "type": "array",
+                "maxItems": 40,
+                "items": {
+                  "type": "string",
+                  "maxLength": 240
+                }
+              }
+            }
+          }
+        },
+        "frontendGeneratedPaths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 240
+          }
+        },
+        "frontendModelPaths": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 240
+          }
+        }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "tier1": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "program",
+              "args"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+              },
+              "program": {
+                "type": "string",
+                "enum": [
+                  "bun",
+                  "cargo",
+                  "dotnet",
+                  "eslint",
+                  "go",
+                  "gradle",
+                  "make",
+                  "mix",
+                  "mvn",
+                  "node",
+                  "npm",
+                  "npx",
+                  "pnpm",
+                  "pytest",
+                  "python",
+                  "python3",
+                  "rustc",
+                  "tsc",
+                  "vitest",
+                  "yarn"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 300000,
+                "default": 60000
+              }
+            }
+          }
+        },
+        "tier2": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "program",
+              "args"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+              },
+              "program": {
+                "type": "string",
+                "enum": [
+                  "bun",
+                  "cargo",
+                  "dotnet",
+                  "eslint",
+                  "go",
+                  "gradle",
+                  "make",
+                  "mix",
+                  "mvn",
+                  "node",
+                  "npm",
+                  "npx",
+                  "pnpm",
+                  "pytest",
+                  "python",
+                  "python3",
+                  "rustc",
+                  "tsc",
+                  "vitest",
+                  "yarn"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 300000,
+                "default": 60000
+              }
+            }
+          }
+        },
+        "tier3": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "program",
+              "args"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+              },
+              "program": {
+                "type": "string",
+                "enum": [
+                  "bun",
+                  "cargo",
+                  "dotnet",
+                  "eslint",
+                  "go",
+                  "gradle",
+                  "make",
+                  "mix",
+                  "mvn",
+                  "node",
+                  "npm",
+                  "npx",
+                  "pnpm",
+                  "pytest",
+                  "python",
+                  "python3",
+                  "rustc",
+                  "tsc",
+                  "vitest",
+                  "yarn"
+                ]
+              },
+              "args": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "timeoutMs": {
+                "type": "integer",
+                "minimum": 100,
+                "maximum": 300000,
+                "default": 60000
+              }
+            }
+          }
+        },
+        "domainCoverage": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "enabled",
+                "format",
+                "reportPath",
+                "domainGlobs",
+                "minLinePct"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "format": {
+                  "type": "string",
+                  "enum": [
+                    "lcov",
+                    "coverage-summary-json",
+                    "jacoco-xml"
+                  ]
+                },
+                "reportPath": {
+                  "type": "string",
+                  "maxLength": 240
+                },
+                "domainGlobs": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 240
+                  }
+                },
+                "minLinePct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          ]
+        },
+        "mutation": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "enabled",
+                "tool",
+                "reportPath",
+                "domainGlobs",
+                "minScorePct"
+              ],
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "tool": {
+                  "type": "string",
+                  "enum": [
+                    "stryker-json",
+                    "pit-xml"
+                  ]
+                },
+                "reportPath": {
+                  "type": "string",
+                  "maxLength": 240
+                },
+                "domainGlobs": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 20,
+                  "items": {
+                    "type": "string",
+                    "maxLength": 240
+                  }
+                },
+                "minScorePct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    "contracts": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "triggerPaths",
+            "protectedPaths"
+          ],
+          "properties": {
+            "triggerPaths": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "protectedPaths": {
+              "type": "array",
+              "maxItems": 40,
+              "items": {
+                "type": "string",
+                "maxLength": 240
+              }
+            },
+            "openApiSpecPath": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "string",
+                  "maxLength": 240
+                }
+              ]
+            },
+            "specGenerator": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "program",
+                    "args"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+                    },
+                    "program": {
+                      "type": "string",
+                      "enum": [
+                        "bun",
+                        "cargo",
+                        "dotnet",
+                        "eslint",
+                        "go",
+                        "gradle",
+                        "make",
+                        "mix",
+                        "mvn",
+                        "node",
+                        "npm",
+                        "npx",
+                        "pnpm",
+                        "pytest",
+                        "python",
+                        "python3",
+                        "rustc",
+                        "tsc",
+                        "vitest",
+                        "yarn"
+                      ]
+                    },
+                    "args": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 300000,
+                      "default": 60000
+                    }
+                  }
+                }
+              ]
+            },
+            "clientGenerator": {
+              "oneOf": [
+                {
+                  "type": "null"
+                },
+                {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "program",
+                    "args"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+                    },
+                    "program": {
+                      "type": "string",
+                      "enum": [
+                        "bun",
+                        "cargo",
+                        "dotnet",
+                        "eslint",
+                        "go",
+                        "gradle",
+                        "make",
+                        "mix",
+                        "mvn",
+                        "node",
+                        "npm",
+                        "npx",
+                        "pnpm",
+                        "pytest",
+                        "python",
+                        "python3",
+                        "rustc",
+                        "tsc",
+                        "vitest",
+                        "yarn"
+                      ]
+                    },
+                    "args": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 300000,
+                      "default": 60000
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "monorepo": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaces": {
+          "type": "array",
+          "maxItems": 40,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "path"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+              },
+              "path": {
+                "type": "string",
+                "maxLength": 240
+              },
+              "dependsOn": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "verifyCommands": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "program",
+                    "args"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"
+                    },
+                    "program": {
+                      "type": "string",
+                      "enum": [
+                        "bun",
+                        "cargo",
+                        "dotnet",
+                        "eslint",
+                        "go",
+                        "gradle",
+                        "make",
+                        "mix",
+                        "mvn",
+                        "node",
+                        "npm",
+                        "npx",
+                        "pnpm",
+                        "pytest",
+                        "python",
+                        "python3",
+                        "rustc",
+                        "tsc",
+                        "vitest",
+                        "yarn"
+                      ]
+                    },
+                    "args": {
+                      "type": "array",
+                      "maxItems": 32,
+                      "items": {
+                        "type": "string",
+                        "maxLength": 1000
+                      }
+                    },
+                    "timeoutMs": {
+                      "type": "integer",
+                      "minimum": 100,
+                      "maximum": 300000,
+                      "default": 60000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "router": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "spec_domain_docs": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "preferredAgent": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "modelTier": {
+              "type": "string",
+              "enum": [
+                "reasoning",
+                "balanced",
+                "fast"
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        },
+        "domain_core": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "preferredAgent": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "modelTier": {
+              "type": "string",
+              "enum": [
+                "reasoning",
+                "balanced",
+                "fast"
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        },
+        "adapters_contracts": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "preferredAgent": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "modelTier": {
+              "type": "string",
+              "enum": [
+                "reasoning",
+                "balanced",
+                "fast"
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        },
+        "client_frontend_e2e": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "preferredAgent": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "modelTier": {
+              "type": "string",
+              "enum": [
+                "reasoning",
+                "balanced",
+                "fast"
+              ]
+            },
+            "rationale": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            }
+          }
+        }
+      }
+    }
+  }
+}

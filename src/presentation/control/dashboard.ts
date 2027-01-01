@@ -35,7 +35,7 @@ function loadExplorerAssets(): { js: string; css: string } | null {
   }
 }
 
-export function renderExplorerDashboard(snapshot: ExplorerSnapshot): string {
+export function renderExplorerDashboard(snapshot: ExplorerSnapshot, reviewToken?: string): string {
   const assets = loadExplorerAssets();
   const safeJson = escapeJsonForInlineScript(snapshot);
   const projectEsc = esc(snapshot.project);
@@ -63,7 +63,7 @@ export function renderExplorerDashboard(snapshot: ExplorerSnapshot): string {
 </head>
 <body>
 <div id="kyncode-explorer-root">${fallbackMarkup}</div>
-<script>window.__KYNCODE_EXPLORER_DATA__ = ${safeJson};</script>
+<script>window.__KYNCODE_EXPLORER_DATA__ = ${safeJson};${reviewToken ? `window.__KYNCODE_REVIEW_TOKEN__ = ${escapeJsonForInlineScript(reviewToken)};` : ''}</script>
 <script>${assets.js.replace(/<\/script/gi, '<\\/script')}</script>
 </body>
 </html>`;

@@ -1,6 +1,6 @@
 {
   "name": "kyncode",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "main": "dist/index.js",
   "type": "module",
   "bin": {
@@ -19,7 +19,8 @@
     "README.pt.md",
     "NOTICE.md",
     "SECURITY.md",
-    "docs"
+    "docs",
+    "schemas"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-explorer-ui.mjs",
@@ -35,14 +36,16 @@
     "test:context:e2e": "node scripts/smoke-context.mjs",
     "test:harness:e2e": "node scripts/smoke-harness.mjs",
     "test:learning:e2e": "node scripts/smoke-learning.mjs",
-    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e && npm run test:runtime:e2e && npm run test:knowledge:e2e && npm run test:intelligence:e2e && npm run test:explorer:e2e && npm run test:integrations:e2e && npm run test:autonomous:e2e",
+    "verify": "npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build && npm run test:memory:e2e && npm run test:quality:e2e && npm run test:context:e2e && npm run test:harness:e2e && npm run test:learning:e2e && npm run test:control:e2e && npm run test:runtime:e2e && npm run test:knowledge:e2e && npm run test:intelligence:e2e && npm run test:explorer:e2e && npm run test:integrations:e2e && npm run test:autonomous:e2e && npm run test:pack:e2e && npm run test:platform:e2e",
     "test:control:e2e": "node scripts/smoke-control.mjs",
     "test:runtime:e2e": "node scripts/smoke-runtime.mjs",
     "test:knowledge:e2e": "node scripts/smoke-knowledge.mjs",
     "test:intelligence:e2e": "node scripts/smoke-intelligence.mjs",
     "test:explorer:e2e": "node scripts/smoke-explorer.mjs",
     "test:integrations:e2e": "node scripts/smoke-integrations.mjs",
-    "test:autonomous:e2e": "node scripts/smoke-autonomous.mjs"
+    "test:autonomous:e2e": "node scripts/smoke-autonomous.mjs",
+    "test:pack:e2e": "node scripts/smoke-pack.mjs",
+    "test:platform:e2e": "node scripts/smoke-platform.mjs"
   },
   "keywords": [
     "agent-harness",
@@ -81,7 +84,6 @@
     "tsx": "^4.22.4",
     "vitest": "^4.1.9"
   },
-  "private": true,
   "engines": {
     "node": ">=24 <25"
   },

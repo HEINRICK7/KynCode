@@ -7,7 +7,7 @@ KynCode is a local-first agent harness for teams that already use Orca, Codex, C
 [Português (Brasil)](README.pt.md) · [Quickstart](docs/quickstart.md) · [Documentation](docs/README.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/kyncode/roadmap.md)
 
 > [!NOTE]
-> **Development preview — v0.12.0.** The local CLI, worktree flows, hardened governed Knowledge Engine, shared-authority Ed25519 Learning reviews, evidence-based Intelligence Engine, and offline **Project Explorer** (`kyn arch`, `kyn workflow`, React Flow + Node-only `elkjs` dashboard) are implemented and automatically tested. Next priority is daily adoption and empirical measurement in real projects (NaConta, Plantoo, Visada Insights); live validation of native Codex/Claude runtime hooks remains pending. Not yet distributed through npm.
+> **Development preview — v0.14.0.** The local CLI, worktree flows, hardened governed Knowledge Engine, shared-authority Ed25519 Learning reviews, Intelligence Engine, **Project Explorer** (with bounded-context diff and opt-in CSRF-protected `--serve --review-actions`), **Autonomous Harness** (`config init --detect`, JSON Schema, Markdown+BM25 memory journal, active `arch guard` across TS/JS/Java/Kotlin/Python/Go/Rust, `domain-check`, OpenAPI semantic `contracts diff`, tiered gates with domain-only coverage & mutation testing, monorepo runner, staged auto-rollback pipeline), thin local **MCP stdio server** (`kyn mcp serve`), OpenSSH `ssh-agent`/sshsig signer (`kyn signer`), reusable GitHub Action, managed `pre-push` hook, and ROI metrics (`kyn metrics report`, `kyn router plan --data-driven`) are implemented and automatically verified.
 
 ## Why KynCode?
 
