@@ -11,6 +11,7 @@ import { connectHarness } from '../harness/workspace.js';
 import { connectIntelligence } from '../intelligence/workspace.js';
 import { connectKnowledge } from '../knowledge/workspace.js';
 import { connectMemoryJournal } from '../memory/journal-store.js';
+import { connectMetrics } from '../metrics/workspace.js';
 import { connectPipeline } from '../pipeline/workspace.js';
 import { connectQuality } from '../quality/workspace.js';
 import { connectRuntime } from '../runtime/workspace.js';
@@ -19,16 +20,27 @@ import { LocalGitImpact } from './git-impact.js';
 import { LocalProjectScanner } from './scanner.js';
 import { LocalExplorerStore } from './store.js';
 
+function inferBoundedContext(file: string): string {
+  const m = /(?:contexts|modules)\/([^/]+)\//.exec(file);
+  if (m) return m[1];
+  const pkg = /^packages\/([^/]+)\//.exec(file);
+  if (pkg) return pkg[1];
+  const layer = /^src\/([^/]+)\//.exec(file);
+  if (layer) return layer[1];
+  return 'root';
+}
+
 function createAutonomousPort(root: string): ExplorerAutonomousPort {
   return {
     async snapshot() {
-      const [{ exists, config }, archCtx, journal, pipelineCtx] = await Promise.all([
+      const [{ exists, config }, archCtx, journal, pipelineCtx, metricsSvc] = await Promise.all([
         loadUnifiedConfig(root),
         connectArchGuard(root),
         connectMemoryJournal(root),
         connectPipeline(root),
+        connectMetrics(root),
       ]);
-      const [arch, mem, pipelines] = await Promise.all([
+      const [arch, mem, pipelines, roi] = await Promise.all([
         archCtx.service.check({
           preset: config.architecture.preset,
           sourceRoot: config.architecture.sourceRoot,
@@ -39,7 +51,39 @@ function createAutonomousPort(root: string): ExplorerAutonomousPort {
         }),
         journal.summary(),
         pipelineCtx.service.list(),
+        metricsSvc.report().catch(() => null),
       ]);
+      const gitDiff = await new LocalGitImpact(root).inspect().catch(() => ({
+        dirtyFiles: [] as string[],
+        addedFiles: [] as string[],
+        modifiedFiles: [] as string[],
+        deletedFiles: [] as string[],
+      }));
+      const changed = [
+        ...new Set([
+          ...gitDiff.dirtyFiles,
+          ...gitDiff.addedFiles,
+          ...gitDiff.modifiedFiles,
+          ...gitDiff.deletedFiles,
+        ]),
+      ].sort();
+      const grouped = new Map<string, { files: string[]; violationCount: number }>();
+      for (const f of changed) {
+        const ctx = inferBoundedContext(f);
+        const cur = grouped.get(ctx) ?? { files: [], violationCount: 0 };
+        cur.files.push(f);
+        grouped.set(ctx, cur);
+      }
+      for (const v of arch.violations) {
+        const ctx = inferBoundedContext(v.fromFile);
+        const cur = grouped.get(ctx) ?? { files: [], violationCount: 0 };
+        cur.violationCount++;
+        grouped.set(ctx, cur);
+      }
+      const trend = roi?.gates.domainCoverageTrendPct ?? [];
+      const latestDomainCoveragePct = trend.length ? trend.at(-1)! : null;
+      const domainCoverageDeltaPct =
+        trend.length >= 2 ? Number((trend.at(-1)! - trend.at(-2)!).toFixed(2)) : null;
       return {
         configPresent: exists,
         preset: config.architecture.preset,
@@ -69,6 +113,16 @@ function createAutonomousPort(root: string): ExplorerAutonomousPort {
           conventions: mem.conventions,
           gateFailures: mem.gateFailures,
         },
+        boundedContextDiffs: [...grouped.entries()]
+          .sort(([a], [b]) => a.localeCompare(b))
+          .slice(0, 20)
+          .map(([context, info]) => ({
+            context,
+            files: info.files.slice(0, 25),
+            violationCount: info.violationCount,
+          })),
+        latestDomainCoveragePct,
+        domainCoverageDeltaPct,
       };
     },
   };

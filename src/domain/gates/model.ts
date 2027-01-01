@@ -1,5 +1,6 @@
 // Pure tiered quality gates and domain-focused coverage parsers (no Node/FS imports).
-import { globMatches } from '../arch-guard/model.js';
+import { matchesDomainGlobs } from './domain-match.js';
+import type { MutationGateResult } from './mutation.js';
 
 export type GateTier = '1' | '2' | '3' | 'all';
 
@@ -17,7 +18,13 @@ export interface DomainCoverageResult {
 export interface TierGateItem {
   tier: '1' | '2' | '3';
   id: string;
-  kind: 'arch-guard' | 'contracts-check' | 'domain-docs' | 'domain-coverage' | 'command';
+  kind:
+    | 'arch-guard'
+    | 'contracts-check'
+    | 'domain-docs'
+    | 'domain-coverage'
+    | 'domain-mutation'
+    | 'command';
   status: 'passed' | 'failed' | 'skipped';
   durationMs: number;
   diagnostic: string | null;
@@ -31,24 +38,10 @@ export interface TieredGatesReceipt {
   passed: boolean;
   items: TierGateItem[];
   domainCoverage: DomainCoverageResult | null;
+  domainMutation?: MutationGateResult | null;
 }
 
-function normalizePathForMatch(raw: string): string {
-  return raw.replace(/\\/g, '/').replace(/^\.\//, '');
-}
-
-function matchesAnyDomain(filePath: string, globs: readonly string[]): boolean {
-  const norm = normalizePathForMatch(filePath);
-  return globs.some((g) => {
-    if (globMatches(g, norm)) return true;
-    // Allow matching relative suffix when LCOV/JaCoCo emits absolute repo paths.
-    const idx = norm.indexOf('/src/');
-    if (idx >= 0 && globMatches(g, norm.slice(idx + 1))) return true;
-    const pkgIdx = norm.indexOf('/packages/');
-    if (pkgIdx >= 0 && globMatches(g, norm.slice(pkgIdx + 1))) return true;
-    return false;
-  });
-}
+const matchesAnyDomain = matchesDomainGlobs;
 
 function finalizeCoverage(
   format: DomainCoverageResult['format'],

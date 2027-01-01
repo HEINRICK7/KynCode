@@ -34,4 +34,26 @@ export function registerContractsCommands(program: Command): void {
       output(result);
       if (!result.synced) process.exitCode = 1;
     });
+
+  contracts
+    .command('diff')
+    .description(
+      'Run semantic OpenAPI 3.x breaking-change diff against baseline snapshot or --base file/ref'
+    )
+    .option('--base <file-or-ref>', 'Baseline OpenAPI file path or Git ref')
+    .option('--current <file>', 'Current OpenAPI spec path (defaults to contracts.openApiSpecPath)')
+    .option('--allow-breaking', 'Do not exit 1 when breaking changes are detected', false)
+    .option('--project <path>', 'Project/worktree root', process.cwd())
+    .action(async ({ base, current, allowBreaking, project }) => {
+      const ws = await openMemoryWorkspace(project);
+      const { service } = await connectContracts(ws.root);
+      const isFile = base !== undefined && (/\.(?:json|ya?ml)$/i.test(base) || base.includes('/'));
+      const result = await service.diff({
+        basePath: isFile ? base : undefined,
+        baseRef: !isFile ? base : undefined,
+        currentPath: current,
+      });
+      output(result);
+      if (!result.ok && !allowBreaking) process.exitCode = 1;
+    });
 }

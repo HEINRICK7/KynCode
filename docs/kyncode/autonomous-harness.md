@@ -27,3 +27,11 @@ Este módulo generaliza de forma **agnóstica de linguagem e sem novas dependên
 - **Sem SQLite nativo:** busca lexical BM25 roda em memória sobre Markdown legível versionável (zero vulnerabilidades npm adicionadas).
 - **Cobertura focada em domínio:** evita metas cegas em adapters/UI; suporta `lcov`, `coverage-summary-json` e `jacoco-xml`.
 - **Relatórios assíncronos:** `.kyncode/reports/pending-review.md` (ao isolar falha após rollback automático) e `.kyncode/reports/summary.md` (consolidado por bounded context, decisões autônomas, status dos gates e checkpoints prontos para revisão humana).
+
+## Plataforma profissional (`v0.14.0`)
+
+- **Onboarding zero-atrito:** `kyn config init --detect`, `--template <nome>`, `kyn config validate`, `kyn config schema` (schema versionado em `schemas/kyncode.config.schema.json`) e alerta de `versionDrift` no `kyn doctor`.
+- **MCP Server local:** `kyn mcp serve [--read-only]`, `kyn mcp tools` e `kyn mcp config` (15 ferramentas tipadas via stdio JSON-RPC 2.0 `2025-03-26`, sem depender de shell).
+- **Accountability no Explorer:** tabela **Diff por Bounded Context** + delta de cobertura de domínio + ações opt-in em `kyn control dashboard --serve --review-actions` protegidas por token CSRF por sessão (`X-KynCode-CSRF`).
+- **Contratos, Mutação e Multi-linguagem:** `kyn contracts diff` (breaking changes OpenAPI 3.x), mutação opcional no Tier 3 (`stryker-json`/`pit-xml` em `domainGlobs`) e parser estrutural multi-linha sem falsos positivos de comentários para Java, Kotlin, Python, Go e Rust (`registerLanguageImportParser`).
+- **Segurança operacional, CI e ROI:** `kyn signer status|sign|verify` (`ssh-agent`/`ssh-keygen -Y`/PEM), action composta `.github/actions/kyncode-gates/action.yml`, hook `kyn hooks status|install --pre-push`, `kyn metrics report [--markdown] [--out]` e `kyn router plan --data-driven`.

@@ -1,6 +1,11 @@
 import type { KynUnifiedConfig, SafeCommandSpec } from '../../domain/autonomous/config.js';
 import type { DomainDocsReport } from '../../domain/context/domain-docs.js';
 import {
+  parsePitMutationXml,
+  parseStrykerMutationJson,
+  type MutationGateResult,
+} from '../../domain/gates/mutation.js';
+import {
   parseCoverageSummaryJson,
   parseJacocoXmlDomainCoverage,
   parseLcovDomainCoverage,
@@ -109,6 +114,14 @@ export class TieredGatesService {
           detail: `${cmd.program} ${cmd.args.join(' ')}`,
         });
       }
+      if (this.config.gates.mutation?.enabled) {
+        planned.push({
+          tier: '3',
+          id: 'domain-mutation',
+          kind: 'domain-mutation',
+          detail: `${this.config.gates.mutation.tool} >= ${this.config.gates.mutation.minScorePct}% on ${this.config.gates.mutation.domainGlobs.join(', ')}`,
+        });
+      }
     }
     return { tier, planned };
   }
@@ -130,6 +143,7 @@ export class TieredGatesService {
     const include = (t: '1' | '2' | '3') => tier === 'all' || tier === t;
     const items: TierGateItem[] = [];
     let domainCoverage: DomainCoverageResult | null = null;
+    let domainMutation: MutationGateResult | null = null;
 
     if (include('1')) {
       const startArch = Date.now();
@@ -296,6 +310,41 @@ export class TieredGatesService {
         });
         if (r.status !== 'passed') await this.recordFailure('3', cmd.id, r.diagnostic);
       }
+
+      const mutCfg = this.config.gates.mutation;
+      if (mutCfg?.enabled) {
+        const startMut = Date.now();
+        const raw = await this.runner.readCoverageReport(mutCfg.reportPath);
+        if (raw === null) {
+          const diag = `Mutation report missing: ${mutCfg.reportPath}`;
+          items.push({
+            tier: '3',
+            id: 'domain-mutation',
+            kind: 'domain-mutation',
+            status: 'failed',
+            durationMs: Date.now() - startMut,
+            diagnostic: diag,
+          });
+          await this.recordFailure('3', 'domain-mutation', diag);
+        } else {
+          domainMutation =
+            mutCfg.tool === 'stryker-json'
+              ? parseStrykerMutationJson(raw, mutCfg.domainGlobs, mutCfg.minScorePct)
+              : parsePitMutationXml(raw, mutCfg.domainGlobs, mutCfg.minScorePct);
+          const diag = domainMutation.passed
+            ? null
+            : `Domain mutation score ${domainMutation.mutationScorePct}% below threshold ${domainMutation.thresholdPct}% (${domainMutation.matchedFiles} files).`;
+          items.push({
+            tier: '3',
+            id: 'domain-mutation',
+            kind: 'domain-mutation',
+            status: domainMutation.passed ? 'passed' : 'failed',
+            durationMs: Date.now() - startMut,
+            diagnostic: diag,
+          });
+          if (!domainMutation.passed) await this.recordFailure('3', 'domain-mutation', diag);
+        }
+      }
     }
 
     const receipt: TieredGatesReceipt = {
@@ -306,6 +355,7 @@ export class TieredGatesService {
       passed: items.every((i) => i.status !== 'failed'),
       items,
       domainCoverage,
+      ...(domainMutation ? { domainMutation } : {}),
     };
     await this.runner.saveReceipt(receipt);
     return receipt;

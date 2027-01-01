@@ -1,0 +1,72 @@
+name: 'KynCode Quality & Architecture Gates'
+description: 'Run KynCode architecture guard, domain docs consistency, contract sync checks, and optional tiered gates in CI.'
+inputs:
+  project:
+    description: 'Relative project directory'
+    required: false
+    default: '.'
+  node-version:
+    description: 'Node.js version'
+    required: false
+    default: '24'
+  kyncode-cli:
+    description: 'Path to built KynCode CLI entrypoint (defaults to npx kyn when omitted)'
+    required: false
+    default: ''
+  preset:
+    description: 'Optional architecture guard preset override'
+    required: false
+    default: ''
+  run-gates-tier:
+    description: 'Optional tiered gates level to execute (1, 2, 3, all)'
+    required: false
+    default: ''
+  check-contracts:
+    description: 'Run kyn contracts check'
+    required: false
+    default: 'false'
+  check-domain-docs:
+    description: 'Run kyn domain-check'
+    required: false
+    default: 'false'
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: ${{ inputs.node-version }}
+
+    - name: Resolve KynCode runner
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.kyncode-cli }}" ]; then
+          echo "KYN_CMD=node ${{ inputs.kyncode-cli }}" >> "$GITHUB_ENV"
+        else
+          echo "KYN_CMD=npx --yes kyncode" >> "$GITHUB_ENV"
+        fi
+
+    - name: Run Architecture Guard
+      shell: bash
+      run: |
+        if [ -n "${{ inputs.preset }}" ]; then
+          $KYN_CMD arch guard --preset "${{ inputs.preset }}" --project "${{ inputs.project }}"
+        else
+          $KYN_CMD arch guard --project "${{ inputs.project }}"
+        fi
+
+    - name: Check Domain Docs Consistency
+      if: ${{ inputs.check-domain-docs == 'true' }}
+      shell: bash
+      run: $KYN_CMD domain-check --project "${{ inputs.project }}"
+
+    - name: Check Contract Sync & Manual-Edit Lock
+      if: ${{ inputs.check-contracts == 'true' }}
+      shell: bash
+      run: $KYN_CMD contracts check --project "${{ inputs.project }}"
+
+    - name: Run Tiered Quality Gates
+      if: ${{ inputs.run-gates-tier != '' }}
+      shell: bash
+      run: $KYN_CMD gates run --tier "${{ inputs.run-gates-tier }}" --project "${{ inputs.project }}"

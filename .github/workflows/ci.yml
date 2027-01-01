@@ -77,5 +77,11 @@ jobs:
       - name: Test Autonomous Harness (CLI)
         run: npm run test:autonomous:e2e
 
+      - name: Test Standalone Package Install (npm pack)
+        run: npm run test:pack:e2e
+
+      - name: Test Professional Platform (MCP, Contracts Diff, Mutation, Multi-lang, Signer, Hooks, ROI, Review CSRF)
+        run: npm run test:platform:e2e
+
       - name: Enforce KynCode Hexagonal Architecture Guard (Dogfooding)
         run: node dist/index.js arch guard --preset hexagonal --project .

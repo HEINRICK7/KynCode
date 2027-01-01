@@ -3,6 +3,7 @@ import ts from 'typescript';
 import type { DependencyGraphPort } from '../../application/arch-guard/service.js';
 import { ArchGuardService } from '../../application/arch-guard/service.js';
 import type { SourceImport } from '../../domain/arch-guard/model.js';
+import { parseNonTsImports } from '../../domain/arch-guard/multilang-parser.js';
 import { loadUnifiedConfig } from '../autonomous/config-loader.js';
 import { gitPaths, readSafeFile } from '../workspace/git-files.js';
 
@@ -89,64 +90,12 @@ function extractTsJsImports(
   return imports;
 }
 
-function extractLexicalImports(file: string, content: string): SourceImport[] {
-  const imports: SourceImport[] = [];
-  const lines = content.split(/\r?\n/);
-  const ext = file.split('.').pop()?.toLowerCase() ?? '';
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (ext === 'java' || ext === 'kt') {
-      const m = /^\s*import\s+(?:static\s+)?([A-Za-z0-9_.*]+)\s*;?/.exec(line);
-      if (m) {
-        imports.push({
-          fromFile: file,
-          toTarget: m[1],
-          resolvedFile: null,
-          isExternal: true,
-          line: i + 1,
-          language: ext === 'java' ? 'Java' : 'Kotlin',
-        });
-      }
-    } else if (ext === 'py') {
-      const m = /^\s*(?:from\s+([A-Za-z0-9_.]+)\s+import|import\s+([A-Za-z0-9_.]+))/.exec(line);
-      const target = m?.[1] ?? m?.[2];
-      if (target) {
-        imports.push({
-          fromFile: file,
-          toTarget: target,
-          resolvedFile: null,
-          isExternal: !target.startsWith('.'),
-          line: i + 1,
-          language: 'Python',
-        });
-      }
-    } else if (ext === 'go') {
-      const m = /^\s*(?:import\s+)?"([^"]+)"/.exec(line);
-      if (m) {
-        imports.push({
-          fromFile: file,
-          toTarget: m[1],
-          resolvedFile: null,
-          isExternal: true,
-          line: i + 1,
-          language: 'Go',
-        });
-      }
-    } else if (ext === 'rs') {
-      const m = /^\s*use\s+([A-Za-z0-9_::{}*,\s]+);/.exec(line);
-      if (m) {
-        imports.push({
-          fromFile: file,
-          toTarget: m[1].trim(),
-          resolvedFile: null,
-          isExternal: !m[1].trim().startsWith('crate::') && !m[1].trim().startsWith('self::'),
-          line: i + 1,
-          language: 'Rust',
-        });
-      }
-    }
-  }
-  return imports;
+function extractLexicalImports(
+  file: string,
+  content: string,
+  allFiles: ReadonlySet<string>
+): SourceImport[] {
+  return parseNonTsImports(file, content, allFiles);
 }
 
 export class LocalDependencyGraph implements DependencyGraphPort {
@@ -176,7 +125,7 @@ export class LocalDependencyGraph implements DependencyGraphPort {
       if (TS_JS_EXT.test(file)) {
         imports.push(...extractTsJsImports(file, content, allSet));
       } else {
-        imports.push(...extractLexicalImports(file, content));
+        imports.push(...extractLexicalImports(file, content, allSet));
       }
     }
     return { files: matching, imports };

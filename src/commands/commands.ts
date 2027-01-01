@@ -1,10 +1,14 @@
 import { Command } from 'commander';
 import { registerAutonomousCommands } from '../presentation/autonomous/config-commands.js';
+import { registerHooksCommands } from '../presentation/autonomous/hooks-commands.js';
 import { registerContractsCommands } from '../presentation/contracts/commands.js';
 import { registerExplorerCommands } from '../presentation/explorer/commands.js';
 import { registerGatesCommands } from '../presentation/gates/commands.js';
+import { registerMcpCommands } from '../presentation/mcp/commands.js';
+import { registerMetricsCommands } from '../presentation/metrics/commands.js';
 import { registerPipelineCommands } from '../presentation/pipeline/commands.js';
 import { registerRunnerCommands } from '../presentation/runner/commands.js';
+import { registerSignerCommands } from '../presentation/runtime/signer-commands.js';
 import { registerKnowledgeCommands } from '../presentation/knowledge/commands.js';
 import { registerIntelligenceCommands } from '../presentation/intelligence/commands.js';
 import { registerRuntimeCommands } from '../presentation/runtime/commands.js';
@@ -35,7 +39,7 @@ export function setupCommands(): Command {
   program
     .name('kyn')
     .description('KynCode CLI - Agent governance, memory, specs, quality, harness and learning')
-    .version('0.12.1');
+    .version('0.14.0');
 
   registerGovernanceCommands(program);
   registerMemoryCommands(program);
@@ -50,10 +54,14 @@ export function setupCommands(): Command {
   registerIntelligenceCommands(program);
   registerExplorerCommands(program);
   registerAutonomousCommands(program);
+  registerHooksCommands(program);
   registerContractsCommands(program);
   registerGatesCommands(program);
   registerRunnerCommands(program);
   registerPipelineCommands(program);
+  registerMcpCommands(program);
+  registerSignerCommands(program);
+  registerMetricsCommands(program);
 
   // Command: init
   program

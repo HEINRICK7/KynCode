@@ -3,7 +3,7 @@
   "managedBy": "kyncode",
   "skillId": "kyncode-explorer",
   "target": "codex",
-  "kyncodeVersion": "0.13.0",
+  "kyncodeVersion": "0.14.0",
   "files": {
     "SKILL.md": "9f4db73134b2c44c1701d0e92d176aa8437b904c4145e6f2ee8354e550882d34"
   }

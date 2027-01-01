@@ -3,10 +3,10 @@
   "managedBy": "kyncode",
   "skillId": "kyncode",
   "target": "claude",
-  "kyncodeVersion": "0.13.0",
+  "kyncodeVersion": "0.14.0",
   "files": {
-    "SKILL.md": "6cdb5f1b092d88319f95dacd29ff5b03c7af52df849cdadbd0777499beffb907",
+    "SKILL.md": "8983df86bb313e573c6f5676954e2f6ca989ed415f39b80fac18b8c4088297d0",
     "examples.md": "c4c379aa52c703bbe1f577e869635634aad276012cc0772ff2f2c8e22f78a97d",
-    "reference.md": "653a571c376746375671ac408bc096e6db38806e662bfeea2a30ed11495402f2"
+    "reference.md": "a9500704e424b55e5e545325df6bcd8993c77ebf026b04c484f16aed2d446a43"
   }
 }

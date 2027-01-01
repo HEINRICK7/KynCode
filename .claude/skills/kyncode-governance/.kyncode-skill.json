@@ -3,7 +3,7 @@
   "managedBy": "kyncode",
   "skillId": "kyncode-governance",
   "target": "claude",
-  "kyncodeVersion": "0.13.0",
+  "kyncodeVersion": "0.14.0",
   "files": {
     "SKILL.md": "118020d5819767c1f08fe459914dbd71dea21aeb1d7f3bee825db5fdbb66ba6f"
   }
