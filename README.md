@@ -57,15 +57,35 @@ kyn --version
 
 `npm link` also exposes the legacy `sophiacode` alias. If that could conflict with an existing installation, skip it and invoke `node /absolute/path/to/KynCode/dist/index.js` instead.
 
+### Install without cloning (release tarball)
+
+Every tagged release ships the exact `kyncode-<version>.tgz` that CI built and verified with `npm run test:pack:e2e`, so you can adopt KynCode in a real project without cloning this repository:
+
+```bash
+# global install
+npm install -g https://github.com/HEINRICK7/KynCode/releases/download/v0.14.0/kyncode-0.14.0.tgz
+kyn --version
+
+# or pinned per project
+npm install --save-dev https://github.com/HEINRICK7/KynCode/releases/download/v0.14.0/kyncode-0.14.0.tgz
+npx kyn doctor
+```
+
+The tarball exposes the `kyn`, `kyncode` and legacy `sophiacode` binaries and ships the published JSON Schema (`kyn config schema`), the agent skills catalog and the Explorer bundle. `kyn doctor` reports `versionDrift` when installed skills do not match the CLI, and `kyn setup --scope user` refreshes every agent directory at once.
+
 In the root of your own Git project or Orca worktree:
 
 ```bash
 kyn setup
+kyn config init --detect   # autodetect stack, tiered gates and monorepo packages
+kyn config validate
 kyn doctor
 kyn context
 kyn index
 kyn prepare --task "Implement and test a new feature" --agent codex --max-tokens 4000
 ```
+
+If your agent runs in a restricted sandbox that blocks shell access, start the local MCP server instead and let it call the same governed read-only tools: `kyn mcp serve --read-only`.
 
 Review the generated governance policy and bridge changes before committing them. You can use KynCode without an LLM API key for its new local workflows. The legacy SophiaCode commands may still use external model providers.
 

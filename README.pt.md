@@ -55,15 +55,35 @@ kyn --version
 
 O `npm link` também expõe o alias legado `sophiacode`. Caso tenha SophiaCode instalado separadamente, evite conflitos usando `node /caminho/absoluto/KynCode/dist/index.js` no lugar do binário.
 
+### Instalar sem clonar (tarball da release)
+
+Cada release tagueada publica o `kyncode-<versão>.tgz` exato que o CI construiu e verificou com `npm run test:pack:e2e`, permitindo adotar o KynCode em um projeto real sem clonar este repositório:
+
+```bash
+# instalação global
+npm install -g https://github.com/HEINRICK7/KynCode/releases/download/v0.14.0/kyncode-0.14.0.tgz
+kyn --version
+
+# ou fixada por projeto
+npm install --save-dev https://github.com/HEINRICK7/KynCode/releases/download/v0.14.0/kyncode-0.14.0.tgz
+npx kyn doctor
+```
+
+O pacote expõe os binários `kyn`, `kyncode` e o legado `sophiacode`, e inclui o JSON Schema publicado (`kyn config schema`), o catálogo de skills e o bundle do Explorer. O `kyn doctor` reporta `versionDrift` quando as skills instaladas divergem da CLI, e `kyn setup --scope user` atualiza todos os diretórios de agentes de uma vez.
+
 No terminal do seu projeto aberto no Orca:
 
 ```bash
 kyn setup
+kyn config init --detect   # detecta stack, gates por tier e pacotes do monorepo
+kyn config validate
 kyn doctor
 kyn context
 kyn index
 kyn prepare --task "Implementar e testar uma feature" --agent codex --max-tokens 4000
 ```
+
+Se o seu agente roda em sandbox restrito que bloqueia terminal, suba o servidor MCP local e use as mesmas ferramentas governadas de leitura: `kyn mcp serve --read-only`.
 
 Revise a política e os arquivos gerados antes do commit no branch base. Os novos fluxos locais não exigem chave de LLM; os comandos legados podem usar provedores externos. Siga o [tutorial reproduzível](docs/quickstart.md) e o [guia Orca](docs/kyncode/orca.md).
 
