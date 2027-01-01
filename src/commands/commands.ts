@@ -30,7 +30,7 @@ export function setupCommands(): Command {
   program
     .name('kyn')
     .description('KynCode CLI - Agent governance, memory, specs, quality, harness and learning')
-    .version('0.12.0');
+    .version('0.12.1');
 
   registerGovernanceCommands(program);
   registerMemoryCommands(program);

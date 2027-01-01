@@ -49,6 +49,7 @@ export async function connectExplorer(project: string) {
     new LocalGitImpact(workspace.root),
     new ElkLayoutEngine(),
     { control, runtime, quality, harness, knowledge, intelligence },
-    () => new Date().toISOString()
+    () => new Date().toISOString(),
+    workspace.scope.worktreeId
   );
 }

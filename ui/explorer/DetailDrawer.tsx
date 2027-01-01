@@ -4,9 +4,15 @@ interface DetailDrawerProps {
   item: SelectedItem;
   explanationMode: ExplanationMode;
   onClose: () => void;
+  onFocusNeighborhood?: (nodeId: string) => void;
 }
 
-export function DetailDrawer({ item, explanationMode, onClose }: DetailDrawerProps) {
+export function DetailDrawer({
+  item,
+  explanationMode,
+  onClose,
+  onFocusNeighborhood,
+}: DetailDrawerProps) {
   const explanation =
     explanationMode === 'business'
       ? item.businessText || item.responsibility
@@ -60,6 +66,21 @@ export function DetailDrawer({ item, explanationMode, onClose }: DetailDrawerPro
               <span className="pill pill-live">Escopo do contrato</span>
             )}
           </div>
+          {item.liveStatus.evidenceNote && (
+            <div className="mono" style={{ marginTop: 6, color: '#526277', fontSize: 11 }}>
+              Evidência: {item.liveStatus.evidenceNote}
+            </div>
+          )}
+          {item.kind === 'node' && onFocusNeighborhood && (
+            <button
+              type="button"
+              className="btn"
+              style={{ marginTop: 8 }}
+              onClick={() => onFocusNeighborhood(item.id)}
+            >
+              Focar vizinhança
+            </button>
+          )}
           {item.liveStatus.divergences.length > 0 && (
             <ul className="drawer-list" style={{ marginTop: 8, color: '#b42318' }}>
               {item.liveStatus.divergences.map((d, idx) => (

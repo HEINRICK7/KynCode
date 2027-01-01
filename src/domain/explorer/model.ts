@@ -925,6 +925,20 @@ export interface DiscoveredRelation {
   evidenceLevel: 'verified_code' | 'inferred';
 }
 
+export interface ArchScanCoverage {
+  totalSourceFiles: number;
+  scannedFiles: number;
+  truncatedFiles: number;
+  skippedSymlinks: number;
+  skippedUnreadable: number;
+  truncatedSuggestedNodes: number;
+  truncatedSuggestedEdges: number;
+  truncatedNodeFiles: number;
+  astSupportedStacks: string[];
+  nonAstFilesCount: number;
+  warnings: string[];
+}
+
 export interface ArchScanResult {
   schemaVersion: 1;
   scannedAt: string;
@@ -934,6 +948,7 @@ export interface ArchScanResult {
   manifests: string[];
   fileCount: number;
   skippedCount: number;
+  coverage: ArchScanCoverage;
   modules: DiscoveredModule[];
   relations: DiscoveredRelation[];
   suggestedGraph: ArchGraph;
@@ -943,6 +958,8 @@ export interface VerificationFinding {
   code:
     | 'missing_file'
     | 'missing_symbol'
+    | 'unverified_symbols'
+    | 'partial_symbol_verification'
     | 'changed_file_digest'
     | 'unverified_edge'
     | 'missing_node_ref'
@@ -996,17 +1013,22 @@ export interface GitWorktreeDiff {
   branch: string;
   headCommit: string;
   baselineCommit: string;
+  baselineValid: boolean;
+  baselineWarning?: string;
   dirtyFiles: string[];
   addedFiles: string[];
   modifiedFiles: string[];
   deletedFiles: string[];
+  renamedFiles: Array<{ from: string; to: string }>;
 }
 
 export type ImpactStatus =
   | 'unchanged'
   | 'planned_implemented'
+  | 'planned_partial'
   | 'planned_missing'
   | 'planned_modified'
+  | 'planned_removed'
   | 'unplanned_addition'
   | 'unplanned_modification'
   | 'broken_reference';
@@ -1015,11 +1037,12 @@ export interface NodeLiveStatus {
   nodeId: string;
   impactStatus: ImpactStatus;
   modifiedInWorktree: boolean;
-  qualityStatus: 'passed' | 'failed' | 'invalidated' | 'none';
+  qualityStatus: 'passed' | 'failed' | 'invalidated' | 'stale' | 'none';
   qualityRunIds: string[];
   inActiveContractScope: boolean;
   divergences: VerificationFinding[];
   knowledgeLinks: Array<{ path: string; title: string; reviewStatus: string }>;
+  evidenceNote?: string;
 }
 
 export interface ImpactAnalysis {
@@ -1028,14 +1051,19 @@ export interface ImpactAnalysis {
   branch: string;
   headCommit: string;
   baselineCommit: string;
+  baselineValid: boolean;
+  baselineWarning?: string;
   proposalId: string | null;
   dirtyFiles: string[];
   addedFiles: string[];
   modifiedFiles: string[];
   deletedFiles: string[];
+  renamedFiles: Array<{ from: string; to: string }>;
   plannedImplemented: string[];
+  plannedPartial: string[];
   plannedMissing: string[];
   plannedModified: string[];
+  plannedRemoved: string[];
   unplannedAdditions: string[];
   unplannedModifications: string[];
   brokenReferences: string[];
@@ -1064,10 +1092,13 @@ export interface ExplorerSnapshot {
   graph: ArchGraph;
   workflows: ArchWorkflow[];
   proposals: ArchProposal[];
+  selectedProposalId: string | null;
   layout: ArchLayout;
   elkLayouts: Record<string, Record<string, { x: number; y: number }>>;
   effectiveLayouts: Record<string, Record<string, LayoutNodePosition>>;
   impact: ImpactAnalysis;
+  proposalImpacts: Record<string, ImpactAnalysis>;
+  scanCoverage: ArchScanCoverage;
   archVerify: ArchVerificationReport;
   workflowVerify: WorkflowVerificationReport;
   stacks: string[];
@@ -1099,9 +1130,11 @@ export interface ExplorerSnapshot {
   knowledge: {
     vaultInitialized: boolean;
     privateNotesOmitted: number;
+    error?: string;
     notes: ExplorerKnowledgeNoteSummary[];
   };
   intelligence: {
+    error?: string;
     patterns: Array<{
       patternId: string;
       kind: string;

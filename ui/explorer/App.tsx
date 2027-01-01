@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { DetailDrawer } from './DetailDrawer.js';
 import { GraphCanvas, type CanvasEdgeInput, type CanvasNodeInput } from './GraphCanvas.js';
 import type {
+  ArchEdge,
+  ArchGraph,
+  ArchNode,
+  ArchProposal,
   CompareFocus,
   EvidenceLevel,
   ExplanationMode,
@@ -16,47 +20,250 @@ interface AppProps {
   initialData: ExplorerSnapshot;
 }
 
+interface SearchHit {
+  key: string;
+  kind: 'node' | 'workflow' | 'step';
+  id: string;
+  title: string;
+  subtitle: string;
+  domain?: string;
+  workflowId?: string;
+}
+
+function projectProposal(
+  graph: ArchGraph,
+  proposal: ArchProposal | null,
+  focus: 'before' | 'after' | 'compare' | 'delta'
+) {
+  const addedNodeIds = new Set<string>();
+  const modifiedNodeIds = new Set<string>();
+  const removedNodeIds = new Set<string>();
+  const removedEdgeIds = new Set<string>();
+  if (!proposal || focus === 'before') {
+    return {
+      nodes: graph.nodes,
+      edges: graph.edges,
+      addedNodeIds,
+      modifiedNodeIds,
+      removedNodeIds,
+      removedEdgeIds,
+    };
+  }
+  const removeSet = new Set(proposal.removeNodeIds);
+  const modMap = new Map(proposal.modifyNodes.map((m) => [m.id, m]));
+  const baseNodeIds = new Set(graph.nodes.map((n) => n.id));
+  const baseEdgeIds = new Set(graph.edges.map((e) => e.id));
+  for (const rId of removeSet) {
+    if (baseNodeIds.has(rId)) removedNodeIds.add(rId);
+  }
+  for (const e of graph.edges) {
+    if (removeSet.has(e.from) || removeSet.has(e.to)) removedEdgeIds.add(e.id);
+  }
+  const applyMod = (node: ArchNode): ArchNode => {
+    const mod = modMap.get(node.id);
+    if (!mod) return node;
+    modifiedNodeIds.add(node.id);
+    return {
+      ...node,
+      ...(mod.responsibility ? { responsibility: mod.responsibility } : {}),
+      ...(mod.files && mod.files.length > 0
+        ? { files: [...new Set([...node.files, ...mod.files])] }
+        : {}),
+    };
+  };
+
+  const nodeMap = new Map<string, ArchNode>();
+  if (focus === 'after') {
+    for (const n of graph.nodes) {
+      if (removeSet.has(n.id)) continue;
+      nodeMap.set(n.id, applyMod(n));
+    }
+  } else if (focus === 'compare') {
+    for (const n of graph.nodes) {
+      nodeMap.set(n.id, removeSet.has(n.id) ? n : applyMod(n));
+    }
+  } else {
+    const touchedIds = new Set<string>([
+      ...proposal.modifyNodes.map((m) => m.id),
+      ...proposal.removeNodeIds,
+      ...proposal.addEdges.flatMap((e) => [e.from, e.to]),
+    ]);
+    for (const n of graph.nodes) {
+      if (!touchedIds.has(n.id)) continue;
+      nodeMap.set(n.id, removeSet.has(n.id) ? n : applyMod(n));
+    }
+  }
+  for (const an of proposal.addNodes) {
+    if (!nodeMap.has(an.id)) {
+      nodeMap.set(an.id, an);
+      addedNodeIds.add(an.id);
+    }
+  }
+
+  const edgeMap = new Map<string, ArchEdge>();
+  if (focus === 'after') {
+    for (const e of graph.edges) {
+      if (!removedEdgeIds.has(e.id) && nodeMap.has(e.from) && nodeMap.has(e.to)) {
+        edgeMap.set(e.id, e);
+      }
+    }
+  } else if (focus === 'compare') {
+    for (const e of graph.edges) {
+      if (nodeMap.has(e.from) && nodeMap.has(e.to)) edgeMap.set(e.id, e);
+    }
+  } else {
+    for (const e of graph.edges) {
+      if (removedEdgeIds.has(e.id) && nodeMap.has(e.from) && nodeMap.has(e.to)) {
+        edgeMap.set(e.id, e);
+      }
+    }
+  }
+  for (const ae of proposal.addEdges) {
+    if (baseEdgeIds.has(ae.id) && focus === 'compare') continue;
+    if (!nodeMap.has(ae.from) || !nodeMap.has(ae.to)) continue;
+    if (!edgeMap.has(ae.id)) edgeMap.set(ae.id, ae);
+  }
+  return {
+    nodes: [...nodeMap.values()],
+    edges: [...edgeMap.values()],
+    addedNodeIds,
+    modifiedNodeIds,
+    removedNodeIds,
+    removedEdgeIds,
+  };
+}
+
+function mergeServerLayoutsPreservingPins(
+  prev: Record<string, Record<string, LayoutNodePosition>>,
+  freshEffective: Record<string, Record<string, LayoutNodePosition>>
+): Record<string, Record<string, LayoutNodePosition>> {
+  const next: Record<string, Record<string, LayoutNodePosition>> = {};
+  for (const [viewKey, serverNodes] of Object.entries(freshEffective)) {
+    const localNodes = prev[viewKey] ?? {};
+    const mergedView: Record<string, LayoutNodePosition> = {};
+    for (const [nodeId, serverPos] of Object.entries(serverNodes)) {
+      const localPos = localNodes[nodeId];
+      if (localPos?.pinned) {
+        mergedView[nodeId] = localPos;
+      } else {
+        mergedView[nodeId] = serverPos;
+      }
+    }
+    next[viewKey] = mergedView;
+  }
+  return next;
+}
+
+const CONTRACT_STATUS_PT: Record<string, string> = {
+  running: 'em execução',
+  completed: 'concluído',
+  paused: 'pausado',
+  failed: 'falhou',
+  canceled: 'cancelado',
+  unavailable: 'indisponível',
+};
+
 export function App({ initialData }: AppProps) {
   const [data, setData] = useState<ExplorerSnapshot>(initialData);
   const [view, setView] = useState<ExplorerView>('architecture');
   const [mode, setMode] = useState<ExplorerMode>('current');
   const [explainMode, setExplainMode] = useState<ExplanationMode>('business');
   const [compareFocus, setCompareFocus] = useState<CompareFocus>('compare');
+  const [domainViewMode, setDomainViewMode] = useState<'domains' | 'modules'>(
+    initialData.graph.nodes.length > 20 ? 'domains' : 'modules'
+  );
+  const [domainFilter, setDomainFilter] = useState('all');
+  const [focusNeighborhoodNodeId, setFocusNeighborhoodNodeId] = useState<string | null>(null);
+  const [focusNodeId, setFocusNodeId] = useState<string | null>(null);
+  const [fitTrigger, setFitTrigger] = useState(0);
   const [search, setSearch] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
   const [layerFilter, setLayerFilter] = useState('all');
   const [evidenceFilter, setEvidenceFilter] = useState('all');
   const [highlightWorktree, setHighlightWorktree] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>(
     initialData.workflows[0]?.id ?? ''
   );
   const [selectedProposalId, setSelectedProposalId] = useState<string>(
-    initialData.proposals[0]?.id ?? ''
+    initialData.selectedProposalId ??
+      initialData.impact.proposalId ??
+      initialData.proposals[0]?.id ??
+      ''
   );
   const [selectedItem, setSelectedItem] = useState<SelectedItem | null>(null);
   const [layouts, setLayouts] = useState<Record<string, Record<string, LayoutNodePosition>>>(
     initialData.effectiveLayouts
   );
+  const [liveStatus, setLiveStatus] = useState<'connected' | 'error'>('connected');
+  const [lastSyncAt, setLastSyncAt] = useState<string>(initialData.generatedAt);
   const [toast, setToast] = useState<string | null>(null);
+  const pollSeqRef = useRef(0);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 2600);
   }, []);
 
-  // Optional local read-only live refresh strictly against loopback /api/snapshot.
+  // Clear stale drawer selection when switching navigation context.
+  useEffect(() => {
+    setSelectedItem(null);
+    setFocusNodeId(null);
+  }, [
+    view,
+    mode,
+    selectedProposalId,
+    selectedWorkflowId,
+    domainFilter,
+    domainViewMode,
+    compareFocus,
+  ]);
+
+  // Sequential non-overlapping loopback polling with sequence guard and layout merging.
   useEffect(() => {
     if (!data.liveMode) return;
-    const timer = setInterval(async () => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let controller: AbortController | null = null;
+
+    const tick = async () => {
+      if (cancelled) return;
+      const mySeq = ++pollSeqRef.current;
+      controller = new AbortController();
       try {
-        const res = await fetch('/api/snapshot', { cache: 'no-store' });
-        if (!res.ok) return;
+        const res = await fetch('/api/snapshot', {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const fresh = (await res.json()) as ExplorerSnapshot;
+        if (cancelled || mySeq !== pollSeqRef.current) return;
         setData(fresh);
+        setLayouts((prev) => mergeServerLayoutsPreservingPins(prev, fresh.effectiveLayouts));
+        setLiveStatus('connected');
+        setLastSyncAt(fresh.generatedAt);
       } catch {
-        // Keep last valid snapshot when offline.
+        if (!cancelled && mySeq === pollSeqRef.current) {
+          setLiveStatus('error');
+        }
+      } finally {
+        if (!cancelled) {
+          timer = setTimeout(() => {
+            void tick();
+          }, 3000);
+        }
       }
+    };
+
+    timer = setTimeout(() => {
+      void tick();
     }, 3000);
-    return () => clearInterval(timer);
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (controller) controller.abort();
+    };
   }, [data.liveMode]);
 
   const activeProposal = useMemo(
@@ -64,10 +271,35 @@ export function App({ initialData }: AppProps) {
     [data.proposals, selectedProposalId]
   );
 
+  const activeImpact = useMemo(
+    () => (activeProposal && data.proposalImpacts?.[activeProposal.id]) || data.impact,
+    [activeProposal, data.proposalImpacts, data.impact]
+  );
+
   const activeWorkflow = useMemo(
     () => data.workflows.find((w) => w.id === selectedWorkflowId) ?? data.workflows[0] ?? null,
     [data.workflows, selectedWorkflowId]
   );
+
+  // Reconcile drawer selection if live refresh removes the selected item.
+  useEffect(() => {
+    if (!selectedItem) return;
+    if (selectedItem.kind === 'node') {
+      const exists =
+        data.graph.nodes.some((n) => n.id === selectedItem.id) ||
+        Boolean(activeProposal?.addNodes.some((n) => n.id === selectedItem.id));
+      if (!exists) setSelectedItem(null);
+    } else if (selectedItem.kind === 'step') {
+      const exists = Boolean(activeWorkflow?.steps.some((s) => s.id === selectedItem.id));
+      if (!exists) setSelectedItem(null);
+    } else if (selectedItem.kind === 'edge') {
+      const exists =
+        data.graph.edges.some((e) => e.id === selectedItem.id) ||
+        Boolean(activeProposal?.addEdges.some((e) => e.id === selectedItem.id)) ||
+        Boolean(activeWorkflow?.transitions.some((t) => t.id === selectedItem.id));
+      if (!exists) setSelectedItem(null);
+    }
+  }, [data, selectedItem, activeProposal, activeWorkflow]);
 
   const handleNodeDragEnd = useCallback((viewKey: string, id: string, x: number, y: number) => {
     setLayouts((prev) => ({
@@ -82,13 +314,15 @@ export function App({ initialData }: AppProps) {
   const handleResetElk = useCallback(
     (viewKey: string) => {
       const elk = data.elkLayouts[viewKey];
-      if (!elk) return;
-      const next: Record<string, LayoutNodePosition> = {};
-      for (const [id, pos] of Object.entries(elk)) {
-        next[id] = { x: pos.x, y: pos.y, pinned: false };
+      if (elk) {
+        const next: Record<string, LayoutNodePosition> = {};
+        for (const [id, pos] of Object.entries(elk)) {
+          next[id] = { x: pos.x, y: pos.y, pinned: false };
+        }
+        setLayouts((prev) => ({ ...prev, [viewKey]: next }));
       }
-      setLayouts((prev) => ({ ...prev, [viewKey]: next }));
-      showToast('Layout reorganizado com ELK determinístico.');
+      setFitTrigger((n) => n + 1);
+      showToast('Layout reorganizado e enquadrado.');
     },
     [data.elkLayouts, showToast]
   );
@@ -118,44 +352,180 @@ export function App({ initialData }: AppProps) {
     () => [...new Set(data.graph.nodes.map((n) => n.layer))].sort(),
     [data.graph.nodes]
   );
+  const domainsList = useMemo(
+    () => [...data.graph.domains].sort((a, b) => a.label.localeCompare(b.label)),
+    [data.graph.domains]
+  );
 
-  const activeViewKey =
-    view === 'workflows' && activeWorkflow
-      ? `workflow:${activeWorkflow.id}`
-      : mode === 'planned' && activeProposal
-        ? `proposal:${activeProposal.id}`
-        : 'architecture';
+  const hasAnyArchFilter =
+    layerFilter !== 'all' ||
+    evidenceFilter !== 'all' ||
+    domainFilter !== 'all' ||
+    Boolean(focusNeighborhoodNodeId);
+
+  const showDomainOverview =
+    view === 'architecture' &&
+    mode === 'current' &&
+    domainViewMode === 'domains' &&
+    !hasAnyArchFilter;
+
+  const activeViewKey = useMemo(() => {
+    if (view === 'workflows' && activeWorkflow) return `workflow:${activeWorkflow.id}`;
+    if (showDomainOverview) return 'domains-overview';
+    if (mode === 'planned' && activeProposal) return `proposal:${activeProposal.id}`;
+    if (mode === 'compare' && activeProposal) {
+      if (compareFocus === 'after') return `proposal-after:${activeProposal.id}`;
+      if (compareFocus === 'compare') return `proposal-compare:${activeProposal.id}`;
+    }
+    return 'architecture';
+  }, [view, activeWorkflow, showDomainOverview, mode, activeProposal, compareFocus]);
+
+  const projectedProposal = useMemo(() => {
+    if (mode === 'planned' && activeProposal) {
+      return projectProposal(data.graph, activeProposal, 'delta');
+    }
+    if (mode === 'compare' && activeProposal) {
+      return projectProposal(data.graph, activeProposal, compareFocus);
+    }
+    return projectProposal(data.graph, null, 'before');
+  }, [data.graph, mode, activeProposal, compareFocus]);
+
+  // Unified search across nodes, workflows, and workflow steps.
+  const searchResults = useMemo<SearchHit[]>(() => {
+    if (!query) return [];
+    const hits: SearchHit[] = [];
+    for (const n of projectedProposal.nodes) {
+      const hay =
+        `${n.id} ${n.label} ${n.domain} ${n.layer} ${n.responsibility} ${n.files.join(' ')} ${n.symbols.join(' ')}`.toLowerCase();
+      if (hay.includes(query)) {
+        hits.push({
+          key: `node:${n.id}`,
+          kind: 'node',
+          id: n.id,
+          title: n.label,
+          subtitle: `${n.domain} · ${n.layer}`,
+          domain: n.domain,
+        });
+      }
+    }
+    for (const wf of data.workflows) {
+      const wfHay =
+        `${wf.id} ${wf.name} ${wf.category} ${wf.summary.business} ${wf.summary.technical}`.toLowerCase();
+      if (wfHay.includes(query)) {
+        hits.push({
+          key: `workflow:${wf.id}`,
+          kind: 'workflow',
+          id: wf.id,
+          title: wf.name,
+          subtitle: `Workflow · ${wf.steps.length} etapas`,
+          workflowId: wf.id,
+        });
+      }
+      for (const s of wf.steps) {
+        const sHay =
+          `${s.id} ${s.label} ${s.responsibility} ${s.files.join(' ')} ${s.symbols.join(' ')}`.toLowerCase();
+        if (sHay.includes(query)) {
+          hits.push({
+            key: `step:${wf.id}:${s.id}`,
+            kind: 'step',
+            id: s.id,
+            title: s.label,
+            subtitle: `Etapa em ${wf.name}`,
+            workflowId: wf.id,
+          });
+        }
+      }
+    }
+    return hits.slice(0, 24);
+  }, [query, projectedProposal.nodes, data.workflows]);
+
+  const domainOverviewCanvas = useMemo<{
+    nodes: CanvasNodeInput[];
+    edges: CanvasEdgeInput[];
+  }>(() => {
+    const counts = new Map<
+      string,
+      { nodes: ArchNode[]; dirty: number; divs: number; layers: Set<string> }
+    >();
+    for (const d of data.graph.domains) {
+      counts.set(d.id, { nodes: [], dirty: 0, divs: 0, layers: new Set() });
+    }
+    for (const n of data.graph.nodes) {
+      let bucket = counts.get(n.domain);
+      if (!bucket) {
+        bucket = { nodes: [], dirty: 0, divs: 0, layers: new Set() };
+        counts.set(n.domain, bucket);
+      }
+      bucket.nodes.push(n);
+      bucket.layers.add(n.layer);
+      const st = activeImpact.nodeStatuses[n.id];
+      if (st?.modifiedInWorktree) bucket.dirty += 1;
+      if (st && st.divergences.length > 0) bucket.divs += st.divergences.length;
+    }
+    const domainOfNode = new Map(data.graph.nodes.map((n) => [n.id, n.domain]));
+    const aggEdges = new Map<
+      string,
+      { from: string; to: string; count: number; level: EvidenceLevel }
+    >();
+    for (const e of data.graph.edges) {
+      const df = domainOfNode.get(e.from);
+      const dt = domainOfNode.get(e.to);
+      if (!df || !dt || df === dt) continue;
+      const key = `${df}::${dt}`;
+      const prev = aggEdges.get(key);
+      if (prev) prev.count += 1;
+      else aggEdges.set(key, { from: df, to: dt, count: 1, level: e.evidenceLevel });
+    }
+    const nodes: CanvasNodeInput[] = data.graph.domains
+      .filter((d) => (counts.get(d.id)?.nodes.length ?? 0) > 0)
+      .map((d) => {
+        const b = counts.get(d.id)!;
+        const level: EvidenceLevel = b.divs > 0 ? 'inconsistent' : 'verified_code';
+        return {
+          id: `domain:${d.id}`,
+          data: {
+            label: d.label,
+            layerTag: `${b.nodes.length} módulo(s) · ${[...b.layers].sort().join(', ')}`,
+            subtitle: d.description,
+            evidenceLevel: level,
+            badgeText: `${b.nodes.length} nós`,
+            isDomainSummary: true,
+            pinned: false,
+            dirty: Boolean(highlightWorktree && b.dirty > 0),
+            inContract: false,
+            selected: false,
+            dimmed:
+              query.length > 0 &&
+              !`${d.id} ${d.label} ${d.description}`.toLowerCase().includes(query) &&
+              !b.nodes.some((n) => `${n.label} ${n.files.join(' ')}`.toLowerCase().includes(query)),
+          },
+        };
+      });
+    const edges: CanvasEdgeInput[] = [...aggEdges.values()].map((ae) => ({
+      id: `dom-edge:${ae.from}:${ae.to}`,
+      source: `domain:${ae.from}`,
+      target: `domain:${ae.to}`,
+      label: `${ae.count} conexão(ões)`,
+      evidenceLevel: ae.level,
+    }));
+    return { nodes, edges };
+  }, [data.graph, activeImpact, highlightWorktree, query]);
 
   const archCanvas = useMemo<{ nodes: CanvasNodeInput[]; edges: CanvasEdgeInput[] }>(() => {
-    const existingIds = new Set(data.graph.nodes.map((n) => n.id));
-    let sourceNodes = data.graph.nodes;
-    let sourceEdges = data.graph.edges;
+    let sourceNodes = projectedProposal.nodes;
+    let sourceEdges = projectedProposal.edges;
 
-    if (mode === 'planned' && activeProposal) {
-      const touchedIds = new Set([
-        ...activeProposal.modifyNodes.map((m) => m.id),
-        ...activeProposal.removeNodeIds,
-        ...activeProposal.addEdges.flatMap((e) => [e.from, e.to]),
-      ]);
-      sourceNodes = [
-        ...data.graph.nodes.filter((n) => touchedIds.has(n.id)),
-        ...activeProposal.addNodes.filter((n) => !existingIds.has(n.id)),
-      ];
-      const allowedIds = new Set(sourceNodes.map((n) => n.id));
-      sourceEdges = activeProposal.addEdges.filter(
-        (e) => allowedIds.has(e.from) && allowedIds.has(e.to)
-      );
-    } else if (mode === 'compare' && activeProposal) {
-      if (compareFocus === 'after' || compareFocus === 'compare') {
-        sourceNodes = [
-          ...data.graph.nodes,
-          ...activeProposal.addNodes.filter((n) => !existingIds.has(n.id)),
-        ];
-        sourceEdges = [...data.graph.edges, ...activeProposal.addEdges];
+    if (focusNeighborhoodNodeId) {
+      const neighbors = new Set<string>([focusNeighborhoodNodeId]);
+      for (const e of sourceEdges) {
+        if (e.from === focusNeighborhoodNodeId) neighbors.add(e.to);
+        if (e.to === focusNeighborhoodNodeId) neighbors.add(e.from);
       }
+      sourceNodes = sourceNodes.filter((n) => neighbors.has(n.id));
     }
 
     const filteredNodes = sourceNodes.filter((n) => {
+      if (domainFilter !== 'all' && n.domain !== domainFilter) return false;
       if (layerFilter !== 'all' && n.layer !== layerFilter) return false;
       if (evidenceFilter !== 'all' && n.verificationState !== evidenceFilter) return false;
       return true;
@@ -163,17 +533,25 @@ export function App({ initialData }: AppProps) {
     const visibleIds = new Set(filteredNodes.map((n) => n.id));
 
     const nodes: CanvasNodeInput[] = filteredNodes.map((n) => {
-      const st = data.impact.nodeStatuses[n.id];
+      const st = activeImpact.nodeStatuses[n.id];
       const text =
         `${n.id} ${n.label} ${n.domain} ${n.layer} ${n.responsibility} ${n.files.join(' ')}`.toLowerCase();
       const dimmed = query.length > 0 && !text.includes(query);
-      const isPlannedMod = activeProposal?.modifyNodes.some((m) => m.id === n.id) ?? false;
+      const isPlannedMod = projectedProposal.modifiedNodeIds.has(n.id);
+      const isRemoved = projectedProposal.removedNodeIds.has(n.id);
       const effectiveLevel: EvidenceLevel =
         mode === 'planned' && isPlannedMod
           ? 'inferred'
-          : st && st.divergences.length > 0
+          : isRemoved
             ? 'inconsistent'
-            : n.verificationState;
+            : st && st.divergences.length > 0
+              ? 'inconsistent'
+              : n.verificationState;
+      const derivedImpact = isRemoved
+        ? 'planned_removed'
+        : mode === 'compare'
+          ? st?.impactStatus
+          : undefined;
       return {
         id: n.id,
         data: {
@@ -187,7 +565,7 @@ export function App({ initialData }: AppProps) {
           pinned: Boolean(layouts[activeViewKey]?.[n.id]?.pinned),
           dirty: Boolean(highlightWorktree && st?.modifiedInWorktree),
           inContract: Boolean(st?.inActiveContractScope),
-          impactStatus: mode === 'compare' ? st?.impactStatus : undefined,
+          impactStatus: derivedImpact,
           qualityStatus: st?.qualityStatus,
           selected: selectedItem?.id === n.id,
           dimmed,
@@ -202,18 +580,21 @@ export function App({ initialData }: AppProps) {
         source: e.from,
         target: e.to,
         label: e.label,
-        evidenceLevel: e.evidenceLevel,
+        evidenceLevel: projectedProposal.removedEdgeIds.has(e.id)
+          ? 'inconsistent'
+          : e.evidenceLevel,
       }));
 
     return { nodes, edges };
   }, [
-    data,
-    mode,
-    compareFocus,
-    activeProposal,
+    projectedProposal,
+    focusNeighborhoodNodeId,
+    domainFilter,
     layerFilter,
     evidenceFilter,
+    activeImpact,
     query,
+    mode,
     explainMode,
     highlightWorktree,
     layouts,
@@ -224,7 +605,7 @@ export function App({ initialData }: AppProps) {
   const wfCanvas = useMemo<{ nodes: CanvasNodeInput[]; edges: CanvasEdgeInput[] }>(() => {
     if (!activeWorkflow) return { nodes: [], edges: [] };
     const nodes: CanvasNodeInput[] = activeWorkflow.steps.map((s) => {
-      const st = s.nodeId ? data.impact.nodeStatuses[s.nodeId] : undefined;
+      const st = s.nodeId ? activeImpact.nodeStatuses[s.nodeId] : undefined;
       const text = `${s.id} ${s.label} ${s.responsibility} ${s.files.join(' ')}`.toLowerCase();
       return {
         id: s.id,
@@ -250,114 +631,161 @@ export function App({ initialData }: AppProps) {
       evidenceLevel: t.evidenceLevel,
     }));
     return { nodes, edges };
-  }, [
-    activeWorkflow,
-    data.impact.nodeStatuses,
-    explainMode,
-    highlightWorktree,
-    layouts,
-    query,
-    selectedItem,
-  ]);
+  }, [activeWorkflow, activeImpact, explainMode, layouts, highlightWorktree, selectedItem, query]);
 
-  const selectCanvasNode = useCallback(
+  const openNodeDrawer = useCallback(
     (id: string) => {
+      if (showDomainOverview && id.startsWith('domain:')) {
+        setDomainFilter(id.slice('domain:'.length));
+        setDomainViewMode('modules');
+        setSelectedItem(null);
+        return;
+      }
       if (view === 'workflows' && activeWorkflow) {
-        const s = activeWorkflow.steps.find((st) => st.id === id);
-        if (!s) return;
+        const step = activeWorkflow.steps.find((s) => s.id === id);
+        if (!step) return;
         const connectedEdges = activeWorkflow.transitions
           .filter((t) => t.from === id || t.to === id)
           .map((t) => ({
-            direction: (t.from === id ? 'out' : 'in') as 'in' | 'out',
+            direction: t.from === id ? ('out' as const) : ('in' as const),
             label: t.label,
             target: t.from === id ? t.to : t.from,
             level: t.evidenceLevel,
           }));
         setSelectedItem({
           kind: 'step',
-          id: s.id,
-          title: s.label,
-          subtitle: `${activeWorkflow.name} · ${s.kind}`,
-          evidenceLevel: s.evidenceLevel,
-          responsibility: s.responsibility,
-          businessText: s.businessExplanation,
-          technicalText: s.technicalExplanation,
-          inputs: s.inputs,
-          outputs: s.outputs,
-          businessRules: s.businessRules,
-          files: s.files,
-          symbols: s.symbols,
-          tests: s.tests,
-          evidence: s.evidence,
-          liveStatus: s.nodeId ? data.impact.nodeStatuses[s.nodeId] : undefined,
+          id: step.id,
+          title: step.label,
+          subtitle: `${activeWorkflow.name} · ${step.kind}`,
+          evidenceLevel: step.evidenceLevel,
+          responsibility: step.responsibility,
+          businessText: step.businessExplanation,
+          technicalText: step.technicalExplanation,
+          inputs: step.inputs,
+          outputs: step.outputs,
+          businessRules: step.businessRules,
+          files: step.files,
+          symbols: step.symbols,
+          tests: step.tests,
+          evidence: step.evidence,
+          liveStatus: step.nodeId ? activeImpact.nodeStatuses[step.nodeId] : undefined,
           connectedEdges,
         });
         return;
       }
-
-      const pool = [...data.graph.nodes, ...(activeProposal?.addNodes ?? [])];
-      const n = pool.find((item) => item.id === id);
-      if (!n) return;
-      const connectedEdges = [...data.graph.edges, ...(activeProposal?.addEdges ?? [])]
+      const node = projectedProposal.nodes.find((n) => n.id === id);
+      if (!node) return;
+      const connectedEdges = projectedProposal.edges
         .filter((e) => e.from === id || e.to === id)
         .map((e) => ({
-          direction: (e.from === id ? 'out' : 'in') as 'in' | 'out',
+          direction: e.from === id ? ('out' as const) : ('in' as const),
           label: e.label,
           target: e.from === id ? e.to : e.from,
           level: e.evidenceLevel,
         }));
       setSelectedItem({
         kind: 'node',
-        id: n.id,
-        title: n.label,
-        subtitle: `${n.domain} · ${n.layer} · ${n.kind}`,
-        evidenceLevel: n.verificationState,
-        responsibility: n.responsibility,
-        businessText: n.businessSummary,
-        technicalText: n.technicalSummary,
-        files: n.files,
-        symbols: n.symbols,
-        tests: n.tests,
-        evidence: n.evidence,
-        liveStatus: data.impact.nodeStatuses[n.id],
+        id: node.id,
+        title: node.label,
+        subtitle: `${node.domain} · ${node.layer} · ${node.kind}`,
+        evidenceLevel: node.verificationState,
+        responsibility: node.responsibility,
+        businessText: node.businessSummary,
+        technicalText: node.technicalSummary,
+        files: node.files,
+        symbols: node.symbols,
+        tests: node.tests,
+        evidence: node.evidence,
+        liveStatus: activeImpact.nodeStatuses[node.id],
         connectedEdges,
       });
     },
-    [view, activeWorkflow, activeProposal, data.graph, data.impact.nodeStatuses]
+    [showDomainOverview, view, activeWorkflow, projectedProposal, activeImpact]
   );
 
   const selectCanvasEdge = useCallback(
     (id: string) => {
+      if (showDomainOverview) return;
       if (view === 'workflows' && activeWorkflow) {
-        const t = activeWorkflow.transitions.find((tr) => tr.id === id);
+        const t = activeWorkflow.transitions.find((x) => x.id === id);
         if (!t) return;
         setSelectedItem({
           kind: 'edge',
           id: t.id,
-          title: `${t.from} → ${t.to}`,
-          subtitle: `Transição · ${t.outcome}`,
+          title: t.label,
+          subtitle: `${t.from} → ${t.to} (${t.outcome})`,
           evidenceLevel: t.evidenceLevel,
-          responsibility: t.label,
+          responsibility: `Transição de fluxo (${t.outcome})`,
           evidence: t.evidence,
         });
         return;
       }
-      const e = [...data.graph.edges, ...(activeProposal?.addEdges ?? [])].find(
-        (ed) => ed.id === id
-      );
+      const e = projectedProposal.edges.find((x) => x.id === id);
       if (!e) return;
       setSelectedItem({
         kind: 'edge',
         id: e.id,
-        title: `${e.from} → ${e.to}`,
-        subtitle: `Conexão · ${e.relation}`,
+        title: e.label,
+        subtitle: `${e.from} → ${e.to} (${e.relation})`,
         evidenceLevel: e.evidenceLevel,
-        responsibility: e.label,
+        responsibility: e.reason,
         reason: e.reason,
         evidence: e.evidence,
       });
     },
-    [view, activeWorkflow, activeProposal, data.graph.edges]
+    [showDomainOverview, view, activeWorkflow, projectedProposal.edges]
+  );
+
+  const handleSelectSearchHit = useCallback(
+    (hit: SearchHit) => {
+      setSearchFocused(false);
+      if (hit.kind === 'workflow' && hit.workflowId) {
+        setView('workflows');
+        setSelectedWorkflowId(hit.workflowId);
+        return;
+      }
+      if (hit.kind === 'step' && hit.workflowId) {
+        setView('workflows');
+        setSelectedWorkflowId(hit.workflowId);
+        setTimeout(() => {
+          setFocusNodeId(hit.id);
+          const wf = data.workflows.find((w) => w.id === hit.workflowId);
+          const step = wf?.steps.find((s) => s.id === hit.id);
+          if (wf && step) {
+            setSelectedItem({
+              kind: 'step',
+              id: step.id,
+              title: step.label,
+              subtitle: `${wf.name} · ${step.kind}`,
+              evidenceLevel: step.evidenceLevel,
+              responsibility: step.responsibility,
+              businessText: step.businessExplanation,
+              technicalText: step.technicalExplanation,
+              inputs: step.inputs,
+              outputs: step.outputs,
+              businessRules: step.businessRules,
+              files: step.files,
+              symbols: step.symbols,
+              tests: step.tests,
+              evidence: step.evidence,
+              liveStatus: step.nodeId ? activeImpact.nodeStatuses[step.nodeId] : undefined,
+            });
+          }
+        }, 40);
+        return;
+      }
+      setView('architecture');
+      setDomainViewMode('modules');
+      setDomainFilter(hit.domain ?? 'all');
+      setLayerFilter('all');
+      setEvidenceFilter('all');
+      setFocusNeighborhoodNodeId(null);
+      setTimeout(() => {
+        setFocusNodeId(hit.id);
+        openNodeDrawer(hit.id);
+      }, 60);
+    },
+    [data.workflows, activeImpact, openNodeDrawer]
   );
 
   const contracts = data.control.contracts ?? [];
@@ -368,24 +796,68 @@ export function App({ initialData }: AppProps) {
   ).length;
   const conflictsCount = contracts.filter((c) => c.conflicts.length > 0).length;
 
+  const coverageNotices = useMemo(() => {
+    const out: string[] = [];
+    const cov = data.scanCoverage;
+    if (cov) {
+      if (cov.truncatedFiles > 0)
+        out.push(`${cov.truncatedFiles} arquivo(s) acima do limite de varredura foram omitidos.`);
+      if (cov.skippedSymlinks > 0)
+        out.push(`${cov.skippedSymlinks} link(s) simbólico(s) ignorado(s) por segurança.`);
+      if (cov.truncatedSuggestedNodes > 0 || cov.truncatedSuggestedEdges > 0)
+        out.push(
+          `Sugestão truncada (${cov.truncatedSuggestedNodes} nós, ${cov.truncatedSuggestedEdges} arestas omitidos).`
+        );
+      if (cov.nonAstFilesCount > 0)
+        out.push(
+          `${cov.nonAstFilesCount} arquivo(s) fora de ${cov.astSupportedStacks.join('/')} sem análise AST profunda.`
+        );
+    }
+    return out;
+  }, [data.scanCoverage]);
+
+  const currentCanvas = showDomainOverview ? domainOverviewCanvas : archCanvas;
+
   return (
     <div className="explorer-shell">
       <header className="topbar">
         <div className="topbar-left">
+          <button
+            type="button"
+            className="btn mobile-menu-btn"
+            aria-expanded={mobileMenuOpen}
+            aria-controls="explorer-sidebar"
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            Menu e filtros
+          </button>
           <span className="brand-mark">KynCode</span>
-          <div className="project-meta">
+          <span
+            className="project-meta"
+            title={`${data.project} / ${activeImpact.branch} @${activeImpact.headCommit}`}
+          >
             <strong>{data.project}</strong>
             <span>/</span>
-            <span className="mono">{data.impact.branch}</span>
-            <span className="mono">@{data.impact.headCommit}</span>
-            {data.liveMode && <span className="pill pill-live">Ao vivo (read-only)</span>}
-          </div>
+            <span className="mono">
+              {activeImpact.branch} @{activeImpact.headCommit}
+            </span>
+          </span>
+          {data.liveMode && (
+            <span
+              className={`pill ${liveStatus === 'connected' ? 'pill-ok' : 'pill-failed'}`}
+              title={`Última sincronização: ${lastSyncAt}`}
+            >
+              {liveStatus === 'connected' ? 'Ao vivo' : 'Sem conexão'} ·{' '}
+              {new Date(lastSyncAt).toLocaleTimeString('pt-BR')}
+            </span>
+          )}
         </div>
 
         <div className="topbar-center">
           <div className="seg" role="group" aria-label="Modo de visualização">
             <button
               type="button"
+              aria-pressed={mode === 'current'}
               className={mode === 'current' ? 'active' : ''}
               onClick={() => setMode('current')}
             >
@@ -393,6 +865,7 @@ export function App({ initialData }: AppProps) {
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'planned'}
               className={mode === 'planned' ? 'active' : ''}
               onClick={() => setMode('planned')}
             >
@@ -400,6 +873,7 @@ export function App({ initialData }: AppProps) {
             </button>
             <button
               type="button"
+              aria-pressed={mode === 'compare'}
               className={mode === 'compare' ? 'active' : ''}
               onClick={() => setMode('compare')}
             >
@@ -409,6 +883,7 @@ export function App({ initialData }: AppProps) {
           <div className="seg" role="group" aria-label="Modo de explicação">
             <button
               type="button"
+              aria-pressed={explainMode === 'business'}
               className={explainMode === 'business' ? 'active' : ''}
               onClick={() => setExplainMode('business')}
             >
@@ -416,6 +891,7 @@ export function App({ initialData }: AppProps) {
             </button>
             <button
               type="button"
+              aria-pressed={explainMode === 'technical'}
               className={explainMode === 'technical' ? 'active' : ''}
               onClick={() => setExplainMode('technical')}
             >
@@ -425,13 +901,52 @@ export function App({ initialData }: AppProps) {
         </div>
 
         <div className="topbar-right">
-          <input
-            type="search"
-            className="search-input"
-            placeholder="Buscar nó, arquivo ou fluxo"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
+          <div className="search-wrap">
+            <input
+              type="search"
+              aria-label="Buscar nó, arquivo ou workflow"
+              className="search-input"
+              placeholder="Buscar nó, arquivo ou fluxo"
+              value={search}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setTimeout(() => setSearchFocused(false), 180)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setSearchFocused(true);
+              }}
+            />
+            {query && (
+              <span className="search-count" aria-live="polite">
+                {searchResults.length}
+              </span>
+            )}
+            {searchFocused && query && (
+              <div className="search-dropdown" role="listbox" aria-label="Resultados da busca">
+                {searchResults.length === 0 ? (
+                  <div className="search-empty">
+                    <span>Nenhum resultado para “{search}”.</span>
+                    <button type="button" className="btn" onMouseDown={() => setSearch('')}>
+                      Limpar busca
+                    </button>
+                  </div>
+                ) : (
+                  searchResults.map((hit) => (
+                    <button
+                      key={hit.key}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="search-item"
+                      onMouseDown={() => handleSelectSearchHit(hit)}
+                    >
+                      <strong>{hit.title}</strong>
+                      <span>{hit.subtitle}</span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
           <button type="button" className="btn" onClick={() => handleResetElk(activeViewKey)}>
             Reorganizar (ELK)
           </button>
@@ -442,45 +957,69 @@ export function App({ initialData }: AppProps) {
       </header>
 
       <div className={`body-grid ${selectedItem ? 'with-drawer' : ''}`}>
-        <nav className="sidebar" aria-label="Visões do explorador">
+        <nav
+          id="explorer-sidebar"
+          className={`sidebar ${mobileMenuOpen ? 'open' : ''}`}
+          aria-label="Visões do explorador"
+        >
           <div className="nav-group">
             <div className="section-title">Visões</div>
             <button
               type="button"
+              aria-current={view === 'architecture' ? 'page' : undefined}
               className={`nav-btn ${view === 'architecture' ? 'active' : ''}`}
-              onClick={() => setView('architecture')}
+              onClick={() => {
+                setView('architecture');
+                setMobileMenuOpen(false);
+              }}
             >
               <span>Arquitetura</span>
               <span className="nav-count">{data.graph.nodes.length}</span>
             </button>
             <button
               type="button"
+              aria-current={view === 'workflows' ? 'page' : undefined}
               className={`nav-btn ${view === 'workflows' ? 'active' : ''}`}
-              onClick={() => setView('workflows')}
+              onClick={() => {
+                setView('workflows');
+                setMobileMenuOpen(false);
+              }}
             >
               <span>Workflows</span>
               <span className="nav-count">{data.workflows.length}</span>
             </button>
             <button
               type="button"
+              aria-current={view === 'impact' ? 'page' : undefined}
               className={`nav-btn ${view === 'impact' ? 'active' : ''}`}
-              onClick={() => setView('impact')}
+              onClick={() => {
+                setView('impact');
+                setMobileMenuOpen(false);
+              }}
             >
               <span>Impacto</span>
-              <span className="nav-count">{data.impact.dirtyFiles.length}</span>
+              <span className="nav-count">{activeImpact.dirtyFiles.length}</span>
             </button>
             <button
               type="button"
+              aria-current={view === 'quality' ? 'page' : undefined}
               className={`nav-btn ${view === 'quality' ? 'active' : ''}`}
-              onClick={() => setView('quality')}
+              onClick={() => {
+                setView('quality');
+                setMobileMenuOpen(false);
+              }}
             >
               <span>Qualidade</span>
               <span className="nav-count">{contracts.length}</span>
             </button>
             <button
               type="button"
+              aria-current={view === 'knowledge' ? 'page' : undefined}
               className={`nav-btn ${view === 'knowledge' ? 'active' : ''}`}
-              onClick={() => setView('knowledge')}
+              onClick={() => {
+                setView('knowledge');
+                setMobileMenuOpen(false);
+              }}
             >
               <span>Conhecimento</span>
               <span className="nav-count">{data.knowledge.notes.length}</span>
@@ -495,10 +1034,11 @@ export function App({ initialData }: AppProps) {
                   <button
                     key={wf.id}
                     type="button"
+                    aria-current={activeWorkflow?.id === wf.id ? 'page' : undefined}
                     className={`nav-btn ${activeWorkflow?.id === wf.id ? 'active' : ''}`}
                     onClick={() => {
                       setSelectedWorkflowId(wf.id);
-                      setSelectedItem(null);
+                      setMobileMenuOpen(false);
                     }}
                   >
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{wf.name}</span>
@@ -509,30 +1049,51 @@ export function App({ initialData }: AppProps) {
             </div>
           )}
 
-          {(mode === 'planned' || mode === 'compare') && data.proposals.length > 0 && (
-            <div>
-              <div className="section-title">Proposta</div>
-              <select
-                className="filter-select"
-                value={activeProposal?.id ?? ''}
-                onChange={(e) => setSelectedProposalId(e.target.value)}
-              >
-                {data.proposals.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+          {(mode === 'planned' || mode === 'compare' || view === 'impact') &&
+            data.proposals.length > 0 && (
+              <div>
+                <div className="section-title">Proposta</div>
+                <select
+                  aria-label="Selecionar proposta planejada"
+                  className="filter-select"
+                  value={activeProposal?.id ?? ''}
+                  onChange={(e) => setSelectedProposalId(e.target.value)}
+                >
+                  {data.proposals.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
           <div>
             <div className="section-title">Filtros</div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <select
                 className="filter-select"
+                value={domainFilter}
+                onChange={(e) => {
+                  setDomainFilter(e.target.value);
+                  if (e.target.value !== 'all') setDomainViewMode('modules');
+                }}
+                aria-label="Filtrar domínio"
+              >
+                <option value="all">Todos os domínios</option>
+                {domainsList.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.label}
+                  </option>
+                ))}
+              </select>
+              <select
+                className="filter-select"
                 value={layerFilter}
-                onChange={(e) => setLayerFilter(e.target.value)}
+                onChange={(e) => {
+                  setLayerFilter(e.target.value);
+                  if (e.target.value !== 'all') setDomainViewMode('modules');
+                }}
                 aria-label="Filtrar camada"
               >
                 <option value="all">Todas as camadas</option>
@@ -545,7 +1106,10 @@ export function App({ initialData }: AppProps) {
               <select
                 className="filter-select"
                 value={evidenceFilter}
-                onChange={(e) => setEvidenceFilter(e.target.value)}
+                onChange={(e) => {
+                  setEvidenceFilter(e.target.value);
+                  if (e.target.value !== 'all') setDomainViewMode('modules');
+                }}
                 aria-label="Filtrar evidência"
               >
                 <option value="all">Todos os níveis de evidência</option>
@@ -563,6 +1127,21 @@ export function App({ initialData }: AppProps) {
                 />
                 <span>Destacar worktree ativo</span>
               </label>
+              {(hasAnyArchFilter || query) && (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setDomainFilter('all');
+                    setLayerFilter('all');
+                    setEvidenceFilter('all');
+                    setFocusNeighborhoodNodeId(null);
+                    setSearch('');
+                  }}
+                >
+                  Limpar filtros
+                </button>
+              )}
             </div>
           </div>
 
@@ -581,9 +1160,31 @@ export function App({ initialData }: AppProps) {
             <div className="banner-strip banner-preview">
               <span>
                 Visualização preliminar do scanner AST (sem <code>.kyncode/arch.graph.json</code>{' '}
-                aplicado). Todas as relações são propostas não autoritativas.
+                aplicado). Todas as relações são propostas sem autoridade.
               </span>
-              <span className="mono">kyn arch apply --input grafo.json</span>
+              <span className="mono">
+                kyn arch scan &gt; scan.json &amp;&amp; kyn arch apply --input scan.json --from-scan
+              </span>
+            </div>
+          )}
+
+          {!activeImpact.baselineValid && activeImpact.baselineWarning && (
+            <div className="banner-strip banner-warn-solid" role="alert">
+              <span>{activeImpact.baselineWarning}</span>
+            </div>
+          )}
+
+          {(data.knowledge.error || data.intelligence.error) && (
+            <div className="banner-strip banner-warn-solid" role="alert">
+              <span>
+                {[data.knowledge.error, data.intelligence.error].filter(Boolean).join(' · ')}
+              </span>
+            </div>
+          )}
+
+          {coverageNotices.length > 0 && (
+            <div className="banner-strip banner-preview">
+              <span>Cobertura do scanner: {coverageNotices.join(' · ')}</span>
             </div>
           )}
 
@@ -601,6 +1202,7 @@ export function App({ initialData }: AppProps) {
                     <span className="pill pill-planned">Implementação: Planejada</span>
                     <span>Novos: {activeProposal.addNodes.length}</span>
                     <span>Afetados: {activeProposal.modifyNodes.length}</span>
+                    <span>Removidos: {activeProposal.removeNodeIds.length}</span>
                   </div>
                 </>
               ) : (
@@ -617,6 +1219,7 @@ export function App({ initialData }: AppProps) {
               <div className="seg" role="group" aria-label="Foco da comparação">
                 <button
                   type="button"
+                  aria-pressed={compareFocus === 'before'}
                   className={compareFocus === 'before' ? 'active' : ''}
                   onClick={() => setCompareFocus('before')}
                 >
@@ -624,6 +1227,7 @@ export function App({ initialData }: AppProps) {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={compareFocus === 'after'}
                   className={compareFocus === 'after' ? 'active' : ''}
                   onClick={() => setCompareFocus('after')}
                 >
@@ -631,6 +1235,7 @@ export function App({ initialData }: AppProps) {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={compareFocus === 'compare'}
                   className={compareFocus === 'compare' ? 'active' : ''}
                   onClick={() => setCompareFocus('compare')}
                 >
@@ -638,17 +1243,23 @@ export function App({ initialData }: AppProps) {
                 </button>
               </div>
               <div className="legend mono">
-                <span>baseline: {data.impact.baselineCommit}</span>
+                <span>baseline: {activeImpact.baselineCommit}</span>
                 <span className="pill pill-ok">
-                  implementados: {data.impact.plannedImplemented.length}
+                  presentes: {activeImpact.plannedImplemented.length}
+                </span>
+                <span className="pill pill-warning">
+                  parciais: {activeImpact.plannedPartial.length}
                 </span>
                 <span className="pill pill-failed">
-                  ausentes: {data.impact.plannedMissing.length}
+                  ausentes: {activeImpact.plannedMissing.length}
+                </span>
+                <span className="pill pill-neutral">
+                  removidos: {activeImpact.plannedRemoved.length}
                 </span>
                 <span className="pill pill-warning">
                   não previstos:{' '}
-                  {data.impact.unplannedAdditions.length +
-                    data.impact.unplannedModifications.length}
+                  {activeImpact.unplannedAdditions.length +
+                    activeImpact.unplannedModifications.length}
                 </span>
               </div>
             </div>
@@ -658,25 +1269,89 @@ export function App({ initialData }: AppProps) {
             <>
               <div className="banner-strip">
                 <div className="legend">
+                  {mode === 'current' && (
+                    <div className="seg" role="group" aria-label="Nível de detalhe">
+                      <button
+                        type="button"
+                        aria-pressed={domainViewMode === 'domains' && !hasAnyArchFilter}
+                        className={
+                          domainViewMode === 'domains' && !hasAnyArchFilter ? 'active' : ''
+                        }
+                        onClick={() => {
+                          setDomainFilter('all');
+                          setLayerFilter('all');
+                          setEvidenceFilter('all');
+                          setFocusNeighborhoodNodeId(null);
+                          setDomainViewMode('domains');
+                        }}
+                      >
+                        Domínios
+                      </button>
+                      <button
+                        type="button"
+                        aria-pressed={domainViewMode === 'modules' || hasAnyArchFilter}
+                        className={domainViewMode === 'modules' || hasAnyArchFilter ? 'active' : ''}
+                        onClick={() => setDomainViewMode('modules')}
+                      >
+                        Módulos
+                      </button>
+                    </div>
+                  )}
+                  {domainFilter !== 'all' && (
+                    <button type="button" className="btn" onClick={() => setDomainFilter('all')}>
+                      Todos os domínios / {domainFilter} ×
+                    </button>
+                  )}
+                  {focusNeighborhoodNodeId && (
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setFocusNeighborhoodNodeId(null)}
+                    >
+                      Vizinhança: {focusNeighborhoodNodeId} ×
+                    </button>
+                  )}
                   <span className="pill pill-verified_code">Verificada</span>
-                  <span className="pill pill-observed_runtime">Observada</span>
                   <span className="pill pill-planned">Planejada</span>
                   <span className="pill pill-inferred">Inferida</span>
                   <span className="pill pill-inconsistent">Inconsistente</span>
                 </div>
                 <span className="mono" style={{ color: '#526277' }}>
-                  {archCanvas.nodes.length} nós · {archCanvas.edges.length} conexões
+                  {currentCanvas.nodes.length} nós · {currentCanvas.edges.length} conexões
                 </span>
               </div>
-              <GraphCanvas
-                viewKey={activeViewKey}
-                nodes={archCanvas.nodes}
-                edges={archCanvas.edges}
-                positions={layouts[activeViewKey] ?? {}}
-                onSelectNode={selectCanvasNode}
-                onSelectEdge={selectCanvasEdge}
-                onNodeDragEnd={handleNodeDragEnd}
-              />
+              {currentCanvas.nodes.length === 0 ? (
+                <div className="empty-state">
+                  <p style={{ margin: '0 0 10px' }}>
+                    Nenhum componente corresponde aos filtros selecionados.
+                  </p>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      setDomainFilter('all');
+                      setLayerFilter('all');
+                      setEvidenceFilter('all');
+                      setFocusNeighborhoodNodeId(null);
+                    }}
+                  >
+                    Limpar filtros
+                  </button>
+                </div>
+              ) : (
+                <GraphCanvas
+                  viewKey={activeViewKey}
+                  nodes={currentCanvas.nodes}
+                  edges={currentCanvas.edges}
+                  positions={showDomainOverview ? {} : (layouts[activeViewKey] ?? {})}
+                  isFilteredSubset={showDomainOverview || hasAnyArchFilter}
+                  focusNodeId={focusNodeId}
+                  fitTrigger={fitTrigger}
+                  onSelectNode={openNodeDrawer}
+                  onSelectEdge={selectCanvasEdge}
+                  onNodeDragEnd={handleNodeDragEnd}
+                />
+              )}
             </>
           )}
 
@@ -703,7 +1378,9 @@ export function App({ initialData }: AppProps) {
                   nodes={wfCanvas.nodes}
                   edges={wfCanvas.edges}
                   positions={layouts[`workflow:${activeWorkflow.id}`] ?? {}}
-                  onSelectNode={selectCanvasNode}
+                  focusNodeId={focusNodeId}
+                  fitTrigger={fitTrigger}
+                  onSelectNode={openNodeDrawer}
                   onSelectEdge={selectCanvasEdge}
                   onNodeDragEnd={handleNodeDragEnd}
                 />
@@ -728,79 +1405,112 @@ export function App({ initialData }: AppProps) {
               <div className="metrics-row">
                 <div className="metric-box">
                   <span>Arquivos alterados</span>
-                  <b>{data.impact.dirtyFiles.length}</b>
+                  <b>{activeImpact.dirtyFiles.length}</b>
                 </div>
                 <div className="metric-box">
-                  <span>Planejados implementados</span>
-                  <b>{data.impact.plannedImplemented.length}</b>
+                  <span>Planejados presentes</span>
+                  <b>{activeImpact.plannedImplemented.length}</b>
+                </div>
+                <div className="metric-box">
+                  <span>Planejados parciais</span>
+                  <b>{activeImpact.plannedPartial.length}</b>
                 </div>
                 <div className="metric-box">
                   <span>Planejados ausentes</span>
-                  <b>{data.impact.plannedMissing.length}</b>
+                  <b>{activeImpact.plannedMissing.length}</b>
                 </div>
                 <div className="metric-box">
                   <span>Não previstos</span>
                   <b>
-                    {data.impact.unplannedAdditions.length +
-                      data.impact.unplannedModifications.length}
+                    {activeImpact.unplannedAdditions.length +
+                      activeImpact.unplannedModifications.length}
                   </b>
                 </div>
                 <div className="metric-box">
                   <span>Referências quebradas</span>
-                  <b>{data.impact.brokenReferences.length}</b>
+                  <b>{activeImpact.brokenReferences.length}</b>
                 </div>
               </div>
 
               <section className="card">
                 <h2>Comparação: Baseline × Planejado × Worktree</h2>
                 <p style={{ margin: '0 0 12px', fontSize: 12.5, color: '#526277' }}>
-                  Branch <code className="mono">{data.impact.branch}</code> · baseline{' '}
-                  <code className="mono">{data.impact.baselineCommit}</code> · atual{' '}
-                  <code className="mono">{data.impact.headCommit}</code>
+                  Branch <code className="mono">{activeImpact.branch}</code> · baseline{' '}
+                  <code className="mono">{activeImpact.baselineCommit}</code> · atual{' '}
+                  <code className="mono">{activeImpact.headCommit}</code>
+                  {activeImpact.proposalId ? (
+                    <>
+                      {' '}
+                      · proposta <code className="mono">{activeImpact.proposalId}</code>
+                    </>
+                  ) : null}
                 </p>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Categoria</th>
-                      <th>Itens</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>Workflows impactados</td>
-                      <td className="mono">{data.impact.impactedWorkflowIds.join(', ') || '—'}</td>
-                    </tr>
-                    <tr>
-                      <td>Planejados implementados</td>
-                      <td className="mono">{data.impact.plannedImplemented.join(', ') || '—'}</td>
-                    </tr>
-                    <tr>
-                      <td>Planejados ausentes</td>
-                      <td className="mono">{data.impact.plannedMissing.join(', ') || '—'}</td>
-                    </tr>
-                    <tr>
-                      <td>Adições não previstas</td>
-                      <td className="mono">{data.impact.unplannedAdditions.join(', ') || '—'}</td>
-                    </tr>
-                    <tr>
-                      <td>Modificações não previstas</td>
-                      <td className="mono">
-                        {data.impact.unplannedModifications.join(', ') || '—'}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td>Referências quebradas</td>
-                      <td className="mono">{data.impact.brokenReferences.join(', ') || '—'}</td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Categoria</th>
+                        <th>Itens</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>Workflows impactados</td>
+                        <td className="mono">
+                          {activeImpact.impactedWorkflowIds.join(', ') || '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>Planejados presentes (verificar gate)</td>
+                        <td className="mono">
+                          {activeImpact.plannedImplemented.join(', ') || '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>Planejados parciais</td>
+                        <td className="mono">{activeImpact.plannedPartial.join(', ') || '—'}</td>
+                      </tr>
+                      <tr>
+                        <td>Planejados ausentes</td>
+                        <td className="mono">{activeImpact.plannedMissing.join(', ') || '—'}</td>
+                      </tr>
+                      <tr>
+                        <td>Planejados removidos</td>
+                        <td className="mono">{activeImpact.plannedRemoved.join(', ') || '—'}</td>
+                      </tr>
+                      <tr>
+                        <td>Adições não previstas</td>
+                        <td className="mono">
+                          {activeImpact.unplannedAdditions.join(', ') || '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>Modificações não previstas</td>
+                        <td className="mono">
+                          {activeImpact.unplannedModifications.join(', ') || '—'}
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>Referências quebradas</td>
+                        <td className="mono">{activeImpact.brokenReferences.join(', ') || '—'}</td>
+                      </tr>
+                      <tr>
+                        <td>Renomeações Git</td>
+                        <td className="mono">
+                          {activeImpact.renamedFiles.map((r) => `${r.from} → ${r.to}`).join(', ') ||
+                            '—'}
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
               </section>
 
-              {data.impact.dirtyFiles.length > 0 && (
+              {activeImpact.dirtyFiles.length > 0 && (
                 <section className="card">
-                  <h2>Arquivos alterados no worktree ({data.impact.dirtyFiles.length})</h2>
+                  <h2>Arquivos alterados no worktree ({activeImpact.dirtyFiles.length})</h2>
                   <ul className="drawer-list">
-                    {data.impact.dirtyFiles.slice(0, 50).map((f) => (
+                    {activeImpact.dirtyFiles.slice(0, 50).map((f) => (
                       <li key={f} className="mono">
                         {f}
                       </li>
@@ -818,28 +1528,30 @@ export function App({ initialData }: AppProps) {
                     registrados.
                   </p>
                 ) : (
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Código</th>
-                        <th>Alvo</th>
-                        <th>Detalhe</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {[...data.archVerify.divergences, ...data.workflowVerify.divergences].map(
-                        (d, idx) => (
-                          <tr key={idx}>
-                            <td>
-                              <span className="pill pill-inconsistent">{d.code}</span>
-                            </td>
-                            <td className="mono">{d.targetId}</td>
-                            <td>{d.message}</td>
-                          </tr>
-                        )
-                      )}
-                    </tbody>
-                  </table>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Código</th>
+                          <th>Alvo</th>
+                          <th>Detalhe</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {[...data.archVerify.divergences, ...data.workflowVerify.divergences].map(
+                          (d, idx) => (
+                            <tr key={idx}>
+                              <td>
+                                <span className="pill pill-inconsistent">{d.code}</span>
+                              </td>
+                              <td className="mono">{d.targetId}</td>
+                              <td>{d.message}</td>
+                            </tr>
+                          )
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </section>
             </div>
@@ -849,23 +1561,23 @@ export function App({ initialData }: AppProps) {
             <div className="panel-scroll">
               <div className="metrics-row">
                 <div className="metric-box">
-                  <span>Contracts</span>
+                  <span>Contratos</span>
                   <b>{data.control.total}</b>
                 </div>
                 <div className="metric-box">
-                  <span>Running</span>
+                  <span>Em execução</span>
                   <b>{activeCount}</b>
                 </div>
                 <div className="metric-box">
-                  <span>Blocked in worktree</span>
+                  <span>Bloqueados no worktree</span>
                   <b>{blockedCount}</b>
                 </div>
                 <div className="metric-box">
-                  <span>Potential conflicts</span>
+                  <span>Conflitos potenciais</span>
                   <b>{conflictsCount}</b>
                 </div>
                 <div className="metric-box">
-                  <span>Quality runs (pass/fail/inv)</span>
+                  <span>Execuções (ok/falha/inv)</span>
                   <b>
                     {data.quality.passed}/{data.quality.failed}/{data.quality.invalidated}
                   </b>
@@ -873,113 +1585,121 @@ export function App({ initialData }: AppProps) {
               </div>
 
               <section className="card">
-                <h2>Agent control</h2>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Contract</th>
-                      <th>Status</th>
-                      <th>Usage</th>
-                      <th>Delivery review</th>
-                      <th>Overlaps</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {contracts.length === 0 ? (
+                <h2>Controle de agentes</h2>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
                       <tr>
-                        <td colSpan={5}>No contracts yet. Create one using kyn contract create.</td>
+                        <th>Contrato</th>
+                        <th>Estado</th>
+                        <th>Consumo declarado</th>
+                        <th>Revisão de entrega</th>
+                        <th>Sobreposições</th>
                       </tr>
-                    ) : (
-                      contracts.map((c) => (
-                        <tr key={c.id}>
-                          <td>
-                            <div className="mono">{c.id.slice(0, 8)}</div>
-                            <div style={{ color: '#526277', fontSize: 11 }}>
-                              {c.agent} · attempt {c.attempt}
-                            </div>
+                    </thead>
+                    <tbody>
+                      {contracts.length === 0 ? (
+                        <tr>
+                          <td colSpan={5}>
+                            Nenhum contrato registrado. Crie um via{' '}
+                            <code className="mono">kyn contract create</code>.
                           </td>
-                          <td>
-                            <span
-                              className={`pill ${c.status === 'completed' ? 'pill-ok' : c.status === 'running' ? 'pill-live' : 'pill-neutral'}`}
-                            >
-                              {c.status}
-                            </span>
-                          </td>
-                          <td>
-                            {c.usage.tracked
-                              ? `${c.usage.tokens.toLocaleString('en-US')} tokens · $${(c.usage.costMicros / 1e6).toFixed(4)}`
-                              : 'Not budgeted'}
-                          </td>
-                          <td>
-                            {c.auditUnavailable
-                              ? 'Unavailable'
-                              : c.audit
-                                ? c.audit.ready
-                                  ? 'Ready'
-                                  : c.audit.blockers.join(' · ')
-                                : c.evidenceState === 'stale'
-                                  ? 'Completion evidence stale'
-                                  : c.evidenceState === 'current'
-                                    ? 'Completion evidence current'
-                                    : 'Historical / other worktree'}
-                          </td>
-                          <td>{c.conflicts.length}</td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ) : (
+                        contracts.map((c) => (
+                          <tr key={c.id}>
+                            <td>
+                              <div className="mono">{c.id.slice(0, 8)}</div>
+                              <div style={{ color: '#526277', fontSize: 11 }}>
+                                {c.agent} · tentativa {c.attempt}
+                              </div>
+                            </td>
+                            <td>
+                              <span
+                                className={`pill ${c.status === 'completed' ? 'pill-ok' : c.status === 'running' ? 'pill-live' : 'pill-neutral'}`}
+                              >
+                                {CONTRACT_STATUS_PT[c.status] ?? c.status}
+                              </span>
+                            </td>
+                            <td>
+                              {c.usage.tracked
+                                ? `${c.usage.tokens.toLocaleString('pt-BR')} tokens · $${(c.usage.costMicros / 1e6).toFixed(4)}`
+                                : 'Sem orçamento'}
+                            </td>
+                            <td>
+                              {c.auditUnavailable
+                                ? 'Indisponível'
+                                : c.audit
+                                  ? c.audit.ready
+                                    ? 'Pronto'
+                                    : c.audit.blockers.join(' · ')
+                                  : c.evidenceState === 'stale'
+                                    ? 'Evidência obsoleta'
+                                    : c.evidenceState === 'current'
+                                      ? 'Evidência atual'
+                                      : 'Histórico / outro worktree'}
+                            </td>
+                            <td>{c.conflicts.length}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </section>
 
               <section className="card">
-                <h2>Native runtime</h2>
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Binding</th>
-                      <th>Allowed</th>
-                      <th>Denied</th>
-                      <th>Matched post</th>
-                      <th>Unmatched</th>
-                      <th>Signed reviews</th>
-                      <th>Harness</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {runtimeBindings.length === 0 ? (
+                <h2>Runtime nativo</h2>
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
                       <tr>
-                        <td colSpan={7}>
-                          No native runtime bindings. Use kyn runtime bind to configure one.
-                        </td>
+                        <th>Vínculo</th>
+                        <th>Permitidos</th>
+                        <th>Negados</th>
+                        <th>Pós correlacionado</th>
+                        <th>Sem par</th>
+                        <th>Revisões assinadas</th>
+                        <th>Harness</th>
                       </tr>
-                    ) : (
-                      runtimeBindings.map((b) => (
-                        <tr key={b.id}>
-                          <td>
-                            <strong>{b.provider}</strong>{' '}
-                            <span className="mono">{b.id.slice(0, 8)}</span>
+                    </thead>
+                    <tbody>
+                      {runtimeBindings.length === 0 ? (
+                        <tr>
+                          <td colSpan={7}>
+                            Nenhum vínculo de runtime nativo. Configure via{' '}
+                            <code className="mono">kyn runtime bind</code>.
                           </td>
-                          <td>{b.allowed}</td>
-                          <td>
-                            {b.denied} ({b.reviewRequired} review)
-                          </td>
-                          <td>{b.observedPosts}</td>
-                          <td>
-                            <span
-                              className={`pill ${b.unmatched ? 'pill-warning' : 'pill-neutral'}`}
-                            >
-                              {b.unmatched}
-                            </span>
-                          </td>
-                          <td>
-                            {b.reviews.filter((r) => r.signed).length}/{b.reviews.length}
-                          </td>
-                          <td>{b.status}</td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+                      ) : (
+                        runtimeBindings.map((b) => (
+                          <tr key={b.id}>
+                            <td>
+                              <strong>{b.provider}</strong>{' '}
+                              <span className="mono">{b.id.slice(0, 8)}</span>
+                            </td>
+                            <td>{b.allowed}</td>
+                            <td>
+                              {b.denied} ({b.reviewRequired} revisão)
+                            </td>
+                            <td>{b.observedPosts}</td>
+                            <td>
+                              <span
+                                className={`pill ${b.unmatched ? 'pill-warning' : 'pill-neutral'}`}
+                              >
+                                {b.unmatched}
+                              </span>
+                            </td>
+                            <td>
+                              {b.reviews.filter((r) => r.signed).length}/{b.reviews.length}
+                            </td>
+                            <td>{CONTRACT_STATUS_PT[b.status] ?? b.status}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </section>
             </div>
           )}
@@ -1007,73 +1727,83 @@ export function App({ initialData }: AppProps) {
 
               <section className="card">
                 <h2>Notas do vault Obsidian (somente não privadas)</h2>
-                {data.knowledge.notes.length === 0 ? (
+                {data.knowledge.error ? (
+                  <p style={{ margin: 0, color: '#b42318' }}>{data.knowledge.error}</p>
+                ) : data.knowledge.notes.length === 0 ? (
                   <p style={{ margin: 0, color: '#526277' }}>
                     Nenhuma nota pública indexada. Configure via{' '}
                     <code className="mono">kyn knowledge init</code>.
                   </p>
                 ) : (
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Nota</th>
-                        <th>Tipo</th>
-                        <th>Revisão</th>
-                        <th>SHA-256</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.knowledge.notes.map((n) => (
-                        <tr key={n.path}>
-                          <td>
-                            <strong>{n.title}</strong>
-                            <div className="mono" style={{ color: '#526277' }}>
-                              {n.path}
-                            </div>
-                          </td>
-                          <td>{n.type}</td>
-                          <td>
-                            <span className={`pill pill-${n.reviewStatus}`}>{n.reviewStatus}</span>
-                          </td>
-                          <td className="mono">{n.sha256.slice(0, 12)}…</td>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Nota</th>
+                          <th>Tipo</th>
+                          <th>Revisão</th>
+                          <th>SHA-256</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {data.knowledge.notes.map((n) => (
+                          <tr key={n.path}>
+                            <td>
+                              <strong>{n.title}</strong>
+                              <div className="mono" style={{ color: '#526277' }}>
+                                {n.path}
+                              </div>
+                            </td>
+                            <td>{n.type}</td>
+                            <td>
+                              <span className={`pill pill-${n.reviewStatus}`}>
+                                {n.reviewStatus}
+                              </span>
+                            </td>
+                            <td className="mono">{n.sha256.slice(0, 12)}…</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </section>
 
               <section className="card">
                 <h2>Padrões recorrentes (Intelligence Engine)</h2>
-                {data.intelligence.patterns.length === 0 ? (
+                {data.intelligence.error ? (
+                  <p style={{ margin: 0, color: '#b42318' }}>{data.intelligence.error}</p>
+                ) : data.intelligence.patterns.length === 0 ? (
                   <p style={{ margin: 0, color: '#526277' }}>
                     Nenhum padrão recorrente detectado nas evidências locais atuais.
                   </p>
                 ) : (
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Tipo</th>
-                        <th>Workflow / Alvo</th>
-                        <th>Ocorrências</th>
-                        <th>Recomendação</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.intelligence.patterns.map((p) => (
-                        <tr key={p.patternId}>
-                          <td>
-                            <span className="pill pill-warning">{p.kind}</span>
-                          </td>
-                          <td className="mono">
-                            {p.workflow} / {p.target}
-                          </td>
-                          <td>{p.occurrences}</td>
-                          <td>{p.recommendation}</td>
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Tipo</th>
+                          <th>Workflow / Alvo</th>
+                          <th>Ocorrências</th>
+                          <th>Recomendação</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {data.intelligence.patterns.map((p) => (
+                          <tr key={p.patternId}>
+                            <td>
+                              <span className="pill pill-warning">{p.kind}</span>
+                            </td>
+                            <td className="mono">
+                              {p.workflow} / {p.target}
+                            </td>
+                            <td>{p.occurrences}</td>
+                            <td>{p.recommendation}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 )}
               </section>
             </div>
@@ -1085,6 +1815,15 @@ export function App({ initialData }: AppProps) {
             item={selectedItem}
             explanationMode={explainMode}
             onClose={() => setSelectedItem(null)}
+            onFocusNeighborhood={
+              view === 'architecture' && !showDomainOverview
+                ? (nodeId) => {
+                    setFocusNeighborhoodNodeId(nodeId);
+                    setDomainViewMode('modules');
+                    setDomainFilter('all');
+                  }
+                : undefined
+            }
           />
         )}
       </div>
