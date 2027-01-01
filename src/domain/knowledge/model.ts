@@ -979,7 +979,7 @@ export function parseKnowledgeNote(
 export function assertHumanReviewer(reviewer: string, proposalAuthor?: string): string {
   const validated = label(reviewer, 128);
   if (
-    /^(?:agent:|bot:|ai:|llm:|assistant(?:$|[:._-])|codex(?:$|[:._-])|claude(?:$|[:._-])|opencode(?:$|[:._-])|orca(?:$|[:._-])|antigravity(?:$|[:._-])|gemini(?:$|[:._-])|gpt(?:$|[:._-])|copilot(?:$|[:._-])|cursor(?:$|[:._-]))/i.test(
+    /^(?:agent:|bot:|ai:|llm:|assistant(?:$|[:._-])|codex(?:$|[:._-])|claude(?:$|[:._-])|kiro(?:$|[:._-])|opencode(?:$|[:._-])|orca(?:$|[:._-])|antigravity(?:$|[:._-])|gemini(?:$|[:._-])|gpt(?:$|[:._-])|copilot(?:$|[:._-])|cursor(?:$|[:._-]))/i.test(
       validated
     )
   ) {

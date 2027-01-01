@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "managedBy": "kyncode",
+  "skillId": "kyncode",
+  "target": "codex",
+  "kyncodeVersion": "0.13.0",
+  "files": {
+    "SKILL.md": "8e03c61354d3445ee2f32e65003fac308dcd45eaccaab8d4e9595dfa6ae12806",
+    "examples.md": "c4c379aa52c703bbe1f577e869635634aad276012cc0772ff2f2c8e22f78a97d",
+    "reference.md": "653a571c376746375671ac408bc096e6db38806e662bfeea2a30ed11495402f2"
+  }
+}

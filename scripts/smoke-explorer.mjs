@@ -132,6 +132,12 @@ try {
   assert.equal(applied.applied, true);
   assert.equal(json(['arch', 'verify']).ok, true);
 
+  // 2b. Full scan output requires --from-scan and applies cleanly once reviewed (#10 & #11).
+  kyn(['arch', 'apply', '--input', '-'], scan, 1);
+  assert.equal(json(['arch', 'apply', '--input', '-', '--from-scan'], scan).applied, true);
+  // Restore curated graph for subsequent workflow/pin checks.
+  assert.equal(json(['arch', 'apply', '--input', '-'], graph).applied, true);
+
   // 3. Pin manual layout coordinate, then re-apply graph with new node and confirm pin preserved.
   json(['arch', 'layout', '--input', '-'], {
     schemaVersion: 1,

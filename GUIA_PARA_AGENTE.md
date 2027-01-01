@@ -64,7 +64,7 @@ Na primeira interação, informe ao operador: versão/commit, tarefa recebida, r
 
 | Capacidade | Estado local | Arquivos/contratos |
 |---|---|---|
-| Governança | Política versionável, bridges não destrutivas, doctor | `.kyncode/governance.md`, AGENTS.md, CLAUDE.md |
+| Governança | Política versionável, bridges não destrutivas (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.kiro/steering/kyncode.md`), skills centrais adaptadas e `doctor` por agente/escopo | `.kyncode/governance.md`, [integrations.md](docs/kyncode/integrations.md) |
 | Context Engine | Corpus autorizado, BM25 lexical, passagens com fonte, limites, perfis, `--include-knowledge` opt-in | [context.md](docs/kyncode/context.md), `.kyncode/context.json` |
 | Memory/Handoff | Checkpoints imutáveis, heads divergentes, resolução explícita, retomada | [memory.md](docs/kyncode/memory.md) |
 | Specification e Quality | Critérios, plano revisável, execução real dos gates, recibos vinculados ao snapshot | [quality.md](docs/kyncode/quality.md), `.kyncode/quality.json` |
@@ -293,7 +293,8 @@ Com o núcleo implementado e verificado até a **v0.12.0**, a prioridade passa a
 | P1 | Knowledge Engine read-only (Obsidian opcional) | **Concluído (`v0.9.0`)** |
 | P2 | Conhecimento governado, autoridade Ed25519 compartilhada, rollback e migração `v0.10.0` | **Concluído (`v0.10.0` / `v0.10.1` + PR #6)** |
 | P3 | Intelligence Engine acumulativo (`correlate`, `metrics`, `promote`, `advise`, `knowledge audit`) | **Concluído (`v0.11.0`)** |
-| P3.5 | Project Explorer (Architecture & Workflow Explorer, React Flow + ELK Node-only) | **Concluído (`v0.12.0` — PR #8 em revisão)** |
+| P3.5 | Project Explorer (Architecture & Workflow Explorer, React Flow + ELK Node-only) | **Concluído (`v0.12.0`)** |
+| P3.6 | Integrações oficiais (`codex`, `claude`, `kiro`, `antigravity`), fonte central de skills e perfis | **Em revisão (`feat/agent-integrations`, ver `docs/kyncode/integrations.md`)** |
 | P4 | Uso diário em projetos reais (NaConta, Plantoo, Visada Insights) | **Próximo passo:** medir retrabalho, recorrências, contexto, violações arquiteturais, vault real e isolamento forte de chaves no SO |
 | P5 | Publicação estável e extensibilidade | Somente após evidências reais de uso (P4) e decisão explícita do operador |
 

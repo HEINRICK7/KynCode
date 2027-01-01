@@ -1,4 +1,4 @@
-# KynCode — Project Explorer (v0.12.0)
+# KynCode — Project Explorer (v0.12.1)
 
 [Documentação](../README.md) · [Arquitetura](../architecture.md) · [Knowledge Engine](knowledge.md) · [Intelligence Engine](intelligence.md)
 
@@ -24,6 +24,10 @@ kyn arch scan
 # 2. Aplicar um grafo arquitetural validado preservando nós fixados (ELK em Node.js)
 kyn arch apply --input grafo.json
 
+# 2b. Ou aplicar diretamente o suggestedGraph revisado a partir da saída completa de kyn arch scan
+kyn arch scan > scan.json
+kyn arch apply --input scan.json --from-scan
+
 # 3. Detectar arquivos ausentes, símbolos ausentes, digests obsoletos e notas desatualizadas (exit 1 em divergência)
 kyn arch verify
 
@@ -47,7 +51,7 @@ kyn control dashboard --serve --port 4319 --proposal <id>
 
 ## Modos, visões e níveis de evidência
 
-- **Três modos:** `Atual` (o que existe no código), `Planejado` (delta da proposta: novos nós e afetados) e `Comparação` (baseline × proposta × estado real do worktree).
+- **Três modos:** `Atual` (visão por domínios em grafos `> 20` nós ou módulos com foco em vizinhança), `Planejado` (delta da proposta: novos nós, afetados e removidos) e `Comparação` (`Antes` / `Depois` real com remoções e alterações aplicadas / `Comparar` união completa com impacto por proposta sincronizado com `--proposal`).
 - **Cinco visões:** `Arquitetura`, `Workflows`, `Impacto`, `Qualidade` e `Conhecimento`.
 - **Explicações:** alternância `Negócio` / `Técnico` em fluxos e nós no `DetailDrawer`.
 - **Níveis de evidência:** `verified_code`, `observed_runtime`, `planned`, `inferred` e `inconsistent`. Relações estáticas não equivalem a comprovação de execução em produção.
@@ -56,7 +60,9 @@ kyn control dashboard --serve --port 4319 --proposal <id>
 
 - Arquitetura estritamente em camadas (`domain/explorer`, `application/explorer`, `infrastructure/explorer`, `presentation/explorer`) verificada pelo gate AST (`runGate`).
 - O scanner AST não tem autoridade arquitetural (`authority: "none"`, `scannerIsProposal: true`); toda mudança semântica passa por `kyn arch apply` / `kyn workflow apply`.
-- Bloqueio de traversal, symlinks, `.env`, credenciais e arquivos ocultos fora de `.kyncode`.
+- Bloqueio de traversal, symlinks em **toda a cadeia de ancestrais** (`lstat` + `realpath` + `O_NOFOLLOW` em leituras e gravações), `.env`, credenciais e arquivos ocultos fora de `.kyncode`. No `arch scan`, symlinks de código são omitidos com aviso em `coverage.skippedSymlinks` sem abortar a varredura.
+- `applyGraph` e `applyWorkflow` calculam e validam o layout **antes** de gravar grafo/workflow, evitando estado parcial em falhas de layout.
+- Impacto conta apenas contratos `running` no worktree atual, suporta renomeações/cópias Git (`-z`), valida ancestral comum da baseline (`baselineValid`), distingue implementação parcial (`planned_partial`) e verifica estado atual de gates (`QualityService.status()` incluindo `stale`).
 - Notas `visibility: private` do vault Obsidian permanecem opacas (apenas contagem agregada de omitidas).
 - O dashboard HTML funciona 100% offline (sem CDN, sem rede externa e sem chamadas obrigatórias a LLM).
 - O modo opcional `--serve` escuta exclusivamente em `127.0.0.1`, aceita apenas `GET`/`HEAD` (`405` para mutações), envia CSP estrita e `Cache-Control: no-store`.

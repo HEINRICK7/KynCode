@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "managedBy": "kyncode",
+  "skillId": "kyncode",
+  "target": "shared",
+  "kyncodeVersion": "0.13.0",
+  "files": {
+    "SKILL.md": "f3d2bc0c748beb6fb0147a589c75b39de1249b398e51299680dff522368c416e",
+    "examples.md": "c4c379aa52c703bbe1f577e869635634aad276012cc0772ff2f2c8e22f78a97d",
+    "reference.md": "653a571c376746375671ac408bc096e6db38806e662bfeea2a30ed11495402f2"
+  }
+}

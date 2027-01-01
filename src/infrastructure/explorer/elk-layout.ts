@@ -43,15 +43,15 @@ export class ElkLayoutEngine implements LayoutEnginePort {
       layoutOptions: {
         'elk.algorithm': 'layered',
         'elk.direction': direction,
-        'elk.layered.spacing.nodeNodeBetweenLayers': '132',
-        'elk.spacing.nodeNode': '60',
+        'elk.layered.spacing.nodeNodeBetweenLayers': '140',
+        'elk.spacing.nodeNode': '76',
         'elk.padding': '[top=24,left=24,bottom=24,right=24]',
         'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF',
       },
       children: sortedNodes.map((n) => ({
         id: n.id,
         width: n.width ?? 224,
-        height: n.height ?? 112,
+        height: n.height ?? 144,
       })),
       edges: sortedEdges.map((e) => ({
         id: e.id,

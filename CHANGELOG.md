@@ -1,5 +1,36 @@
 # KynCode — Changelog
 
+## [0.13.0] - 2027-01-01
+
+### Added
+- Consolidated official integrations for **Codex**, **Claude Code**, **Kiro**, and **Antigravity** (`src/{domain,application,infrastructure}/integrations/`), distributing adapted copies of the central reusable skill catalog (`skills/{kyncode,kyncode-governance,kyncode-explorer,kyncode-design-review}`) with managed SHA-256 manifests (`.kyncode-skill.json`).
+- New central `kyncode-explorer` skill covering read-only `arch scan`, planned `arch propose`, evidence-based `arch apply`/`workflow apply`, and drift verification (`arch verify`/`workflow verify`).
+- Extended `kyn setup` and `kyn doctor` with `--agents <all|codex,claude,kiro,antigravity>`, `--scope <project|user|all>`, `--no-skills`, `--adopt-skills`, and `--skip-cli` while preserving existing custom instructions, frontmatter, locally modified/unmanaged skills, symlinks refusal, and read-only host hook inspection (`modifiedByKyncode: false`).
+- Added `kiro` and `antigravity` profiles across Context Engine and Harness, write-deny protections for `GEMINI.md`, `.kiro/**`, `.agents/**`, `.agent/**`, and `.gemini/**` in Agent Control, skill root allowances in Registry, and `kiro` agent-reviewer impersonation blocking in Knowledge and Learning engines.
+- Added [docs/kyncode/integrations.md](docs/kyncode/integrations.md), unit/integration tests (`tests/kyn-integrations.test.ts`), and E2E smoke test (`scripts/smoke-integrations.mjs`).
+- Language-agnostic **Autonomous Harness** modules ([docs/kyncode/autonomous-harness.md](docs/kyncode/autonomous-harness.md), zero new npm dependencies):
+  - Unified config & multi-provider routing (`kyn config init|show`, `kyn router plan`) with immutable `requireHumanMergeReview: true`.
+  - Decoupled Markdown memory journal (`kyn memory remember|recall|hook`) supporting `onSessionCompact`, `onCheckpoint`, and deduplicated `onGateFailure` hooks with BM25 lexical recall.
+  - Active Architecture Guard (`kyn arch guard`) supporting `hexagonal`, `modular-monolith`, `feature-sliced`, and `custom` presets, cycle detection, and frontend `domain/model` ← `api/generated` leak checks.
+  - Domain documentation consistency validator (`kyn domain-check`) and opt-in `kyn prepare --auto-domain-docs`.
+  - Contract sync & AI manual-edit protection (`kyn contracts check|sync`, `.kyncode/contracts.lock.json`).
+  - Tiered quality gates (`kyn gates plan|run --tier 1|2|3|all`) with domain-only coverage parsing (`lcov`, `coverage-summary-json`, `jacoco-xml`).
+  - Monorepo affected workspace calculator & runner (`kyn runner affected|verify`).
+  - Staged autonomous pipeline (`kyn pipeline start|list|status|advance|rollback|report`) with reversible Git checkpoints (`refs/kyncode/checkpoints/`), automatic rollback after persistent gate failure, `.kyncode/reports/pending-review.md`, and `.kyncode/reports/summary.md`.
+  - Explorer UI accountability card and red `#dc2626` highlighting on `arch-guard` violating edges.
+
+### Fixed
+- Eliminated the 2 pre-existing circular dependencies among `src/infrastructure/{control,harness,runtime}/workspace.ts` by extracting `src/infrastructure/harness/core.ts` and enabled `kyn arch guard --preset hexagonal` in GitHub Actions CI.
+
+## [0.12.1] - 2026-12-29
+
+### Fixed (Project Explorer audit remediation — all 26 items)
+- **Storage symlink security (#9, P1):** `LocalExplorerStore` walks and validates every ancestor directory with `lstat` + `realpath` containment and opens temp files with `O_CREAT | O_EXCL | O_NOFOLLOW` on both reads and writes.
+- **Scanner & validator contract (#8, #10, #11, #16, #22, #25):** safe edge IDs (`--`, `<= 128` chars), unlimited AST symbol extraction during verification (plus `unverified_symbols`/`partial_symbol_verification` warnings and missing-symbol checks even when a file exports 0 symbols), symlink-skipping with `coverage` telemetry, explicit `--from-scan` flag on `kyn arch apply`, and non-AST stack counts.
+- **Git impact & verification accuracy (#5, #6, #7, #17, #21, #24):** NUL-delimited Git rename/copy parsing (`R`/`C`), honest `baselineValid`/`baselineWarning` reporting, strict edge relation matching, per-file `planned_partial`/`planned_removed` evidence notes, active running current-worktree contract scoping, and live `QualityService.status()` checks (including `stale`).
+- **Atomic graph/workflow updates & live polling (#3, #4, #15, #18, #19, #20, #23):** layout computed/validated before saving graphs/workflows, per-proposal `proposalImpacts` synchronized with `--proposal`, true `projectProposalGraph` (`before`/`after`/`compare`/`delta`), non-overlapping sequence-guarded polling merging fresh server layouts while keeping intentional pins, explicit Knowledge/Intelligence error reporting, and ELK/clean-live caching.
+- **Explorer UI usability, navigation & accessibility (#1, #2, #12, #13, #14, #26):** automatic viewport `fitView` and compact grid layout for filtered subsets (`minZoom: 0.05`), domain overview drill-down + 1-hop neighborhood focus for large graphs, auto-clearing drawer on view/mode switches, unified searchable node+workflow dropdown with counts and empty state, collapsible mobile menu + overflow-safe tables (`390px`–`1440px`, single-row topbar at `1190px`), full Portuguese `Qualidade` view, `aria-pressed`, `aria-current`, and `:focus-visible`.
+
 ## [0.12.0] - 2026-12-28
 
 ### Added

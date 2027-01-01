@@ -1,15 +1,23 @@
-import { baselinePolicy, hasCurrentBridge, syncBridge } from '../../domain/governance/policy.js';
+import {
+  baselinePolicy,
+  hasCurrentBridge,
+  hasCurrentKiroSteering,
+  syncBridge,
+  syncKiroSteering,
+} from '../../domain/governance/policy.js';
+import {
+  bridgesForAgents,
+  OFFICIAL_AGENTS,
+  type BridgePath,
+  type OfficialAgentId,
+} from '../../domain/integrations/model.js';
 
 export const policyPath = '.kyncode/governance.md';
-const bridgePaths = ['AGENTS.md', 'CLAUDE.md'] as const;
 const legacyPaths = [
   'sophiAgents/context/architecture.md',
   'sophiAgents/context/coding-patterns.md',
 ] as const;
-export type ProjectPath =
-  | typeof policyPath
-  | (typeof bridgePaths)[number]
-  | (typeof legacyPaths)[number];
+export type ProjectPath = typeof policyPath | BridgePath | (typeof legacyPaths)[number];
 
 export interface ProjectFiles {
   read(path: ProjectPath): Promise<string | undefined>;
@@ -17,17 +25,33 @@ export interface ProjectFiles {
   write(path: ProjectPath, expected: string | undefined, content: string): Promise<void>;
 }
 
+export interface GovernanceScopeOptions {
+  agents?: readonly OfficialAgentId[];
+}
+
+function syncForBridge(path: BridgePath, existing: string): string {
+  return path === '.kiro/steering/kyncode.md' ? syncKiroSteering(existing) : syncBridge(existing);
+}
+
+function isCurrentBridge(path: BridgePath, existing: string | undefined): boolean {
+  return path === '.kiro/steering/kyncode.md'
+    ? hasCurrentKiroSteering(existing)
+    : hasCurrentBridge(existing);
+}
+
 export async function bootstrapGovernance(
-  files: ProjectFiles
+  files: ProjectFiles,
+  options?: GovernanceScopeOptions
 ): Promise<{ changed: ProjectPath[] }> {
+  const selectedBridges = bridgesForAgents(options?.agents ?? OFFICIAL_AGENTS);
   // Preflight all files before writing: malformed markers must not cause a partial setup.
   const policy = await files.read(policyPath);
   if (policy !== undefined && !policy.trim())
     throw new Error('Governance policy is empty; edit it before setup.');
   const bridges = await Promise.all(
-    bridgePaths.map(async (path) => {
+    selectedBridges.map(async (path) => {
       const old = await files.read(path);
-      return { path, old, next: syncBridge(old ?? '') };
+      return { path, old, next: syncForBridge(path, old ?? '') };
     })
   );
   const changed: ProjectPath[] = [];
@@ -43,12 +67,13 @@ export async function bootstrapGovernance(
   return { changed };
 }
 
-export async function inspectGovernance(files: ProjectFiles) {
+export async function inspectGovernance(files: ProjectFiles, options?: GovernanceScopeOptions) {
+  const selectedBridges = bridgesForAgents(options?.agents ?? OFFICIAL_AGENTS);
   const policy = await files.read(policyPath);
   const bridges = await Promise.all(
-    bridgePaths.map(async (path) => ({
+    selectedBridges.map(async (path) => ({
       path,
-      ready: hasCurrentBridge(await files.read(path)),
+      ready: isCurrentBridge(path, await files.read(path)),
     }))
   );
   const policyReady = Boolean(policy?.trim());

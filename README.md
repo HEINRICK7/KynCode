@@ -15,7 +15,7 @@ Agent runners manage sessions and tools. KynCode provides the project-level cont
 
 | Capability | What it provides |
 | --- | --- |
-| Governance | Versioned project rules and non-destructive `AGENTS.md` / `CLAUDE.md` bridges |
+| Governance | Versioned project rules and non-destructive `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, and `.kiro/steering/kyncode.md` bridges plus adapted reusable skills |
 | Context | Task-specific retrieval with source lines, relevance, digests and estimated token budgets |
 | Memory | Immutable, scoped checkpoints and handoffs shared across worktrees of one Git clone |
 | Specifications | Explicit acceptance criteria connected to configured quality gates |
@@ -90,7 +90,9 @@ Follow the [hands-on quickstart](docs/quickstart.md) to create a real specificat
 
 **New in 0.11:** [Intelligence Engine](docs/kyncode/intelligence.md) connects Quality, Harness, Agent Control and Knowledge Engine via `kyn learning correlate | metrics | promote | advise` and `kyn knowledge audit`, turning recurring verified failures into deduplicated, provenance-linked proposals for human Ed25519 review and preventive guidance — with zero LLMs, databases, auto-approval, policy edits or private-note leakage.
 
-**New in 0.12:** [Project Explorer](docs/kyncode/explorer.md) adds `kyn arch scan | apply | verify | propose | proposals | layout`, `kyn workflow list | show | apply | verify`, and an offline React Flow dashboard (`kyn control dashboard --out | --proposal | --serve`) with `Atual`/`Planejado`/`Comparação` modes, 5 views, `Negócio`/`Técnico` explanations, deterministic Node-only `elkjs` layout (`EPL-2.0 OR GPL-3.0-or-later`, see [NOTICE](NOTICE.md)), divergence checks, and pinned manual coordinates — zero CDN, zero workflow execution, zero private-note leakage.
+**New in 0.12:** [Project Explorer](docs/kyncode/explorer.md) adds `kyn arch scan | apply | verify | propose | proposals | layout`, `kyn workflow list | show | apply | verify`, and an offline React Flow dashboard (`kyn control dashboard --out | --proposal | --serve`).
+
+**Autonomous Harness (`feat/autonomous-harness`):** [Autonomous Harness](docs/kyncode/autonomous-harness.md) adds `kyn config`, `kyn router`, `kyn memory remember|recall|hook`, `kyn arch guard`, `kyn domain-check`, `kyn contracts`, `kyn gates` (Tier 1/2/3 + domain-only coverage), `kyn runner`, and `kyn pipeline` (reversible checkpoints, auto-rollback, and asynchronous accountability reports).
 
 Every command supports help through `--help`. The [documentation index](docs/README.md) links to detailed contracts and examples.
 

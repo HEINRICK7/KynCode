@@ -31,7 +31,16 @@ function localPath(value: unknown, kind: RegistryEntry['kind']): string {
   if (!/^[A-Za-z0-9._/-]+$/.test(path)) throw new Error('Invalid local registry path.');
   const roots =
     kind === 'skill'
-      ? ['skills/', '.kyncode/skills/', '.agents/skills/', '.claude/skills/', '.codex/skills/']
+      ? [
+          'skills/',
+          '.kyncode/skills/',
+          '.agents/skills/',
+          '.agent/skills/',
+          '.claude/skills/',
+          '.codex/skills/',
+          '.kiro/skills/',
+          '.gemini/config/skills/',
+        ]
       : ['.kyncode/mcp/'];
   const root = roots.find((r) => path.startsWith(r));
   if (!root) throw new Error('Registry path is outside approved metadata directories.');

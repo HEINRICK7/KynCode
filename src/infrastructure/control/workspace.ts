@@ -3,14 +3,14 @@ import { openMemoryWorkspace } from '../memory/workspace.js';
 import { safeFile, readSafeFile } from '../workspace/git-files.js';
 import { ControlService } from '../../application/control/service.js';
 import { validateContract, validateEvidence } from '../../domain/control/model.js';
-import { connectHarness } from '../harness/workspace.js';
+import { connectHarnessCore } from '../harness/core.js';
 import { connectQuality } from '../quality/workspace.js';
 import { FileRecordRepository } from '../storage/file-record-repository.js';
 import { hashRecord, stableRecordId } from '../storage/stable-id.js';
 import { GitControl } from './git-control.js';
 
 export async function connectControl(project: string): Promise<ControlService> {
-  const { workspace, harness } = await connectHarness(project);
+  const { workspace, harness } = await connectHarnessCore(project);
   const { base, prefix, createBase } = workspace.storage;
   const folder = [...prefix, 'control', 'v1'];
   return new ControlService(

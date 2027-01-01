@@ -4,6 +4,13 @@ import { MemoryService } from '../../application/memory/service.js';
 import { openMemoryWorkspace } from '../../infrastructure/memory/workspace.js';
 import { NodeProjectFiles } from '../../infrastructure/governance/node-project-files.js';
 import { connectQuality } from '../../infrastructure/quality/workspace.js';
+import {
+  JOURNAL_CATEGORIES,
+  JOURNAL_HOOKS,
+  type JournalCategory,
+  type JournalHook,
+} from '../../domain/memory/journal.js';
+import { connectMemoryJournal } from '../../infrastructure/memory/journal-store.js';
 import { readJsonInput } from '../shared/json-input.js';
 
 async function connect(project: string) {
@@ -71,6 +78,76 @@ export function registerMemoryCommands(program: Command): void {
     .action(async (id, { project }) => {
       const { memory } = await connect(project);
       output(await memory.show(id));
+    });
+
+  memory
+    .command('remember')
+    .description('Save a local Markdown journal entry (decision, convention, or gate-failure)')
+    .requiredOption('--category <category>', JOURNAL_CATEGORIES.join('|'))
+    .requiredOption('--title <text>', 'Short entry title')
+    .requiredOption('--summary <text>', 'Entry summary')
+    .option('--rationale <text>', 'Why this decision or convention was chosen')
+    .option('--context <name>', 'Bounded context name')
+    .option('--tags <csv>', 'Comma-separated tags')
+    .option('--evidence <csv>', 'Comma-separated evidence refs')
+    .option('--project <path>', 'Project/worktree root directory', process.cwd())
+    .action(async ({ category, title, summary, rationale, context, tags, evidence, project }) => {
+      const { workspace } = await connect(project);
+      const journal = await connectMemoryJournal(workspace.root);
+      const splitCsv = (raw?: string) =>
+        raw
+          ? raw
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+      output(
+        await journal.save({
+          category,
+          title,
+          summary,
+          rationale: rationale ?? null,
+          boundedContext: context ?? null,
+          tags: splitCsv(tags),
+          evidence: splitCsv(evidence),
+        })
+      );
+    });
+
+  memory
+    .command('recall <query>')
+    .description('Search local Markdown memory journal deterministically (BM25, read-only)')
+    .option('--category <category>', JOURNAL_CATEGORIES.join('|'))
+    .option('--limit <count>', 'Max results (1-50)', '10')
+    .option('--max-chars <count>', 'Max output chars', '8000')
+    .option('--project <path>', 'Project/worktree root directory', process.cwd())
+    .action(async (query, { category, limit, maxChars, project }) => {
+      if (category !== undefined && !(JOURNAL_CATEGORIES as readonly string[]).includes(category)) {
+        throw new Error(`Invalid category "${category}".`);
+      }
+      const { workspace } = await connect(project);
+      const journal = await connectMemoryJournal(workspace.root);
+      output(
+        await journal.recall(query, {
+          category: category as JournalCategory | undefined,
+          limit: Number(limit),
+          maxChars: Number(maxChars),
+        })
+      );
+    });
+
+  memory
+    .command('hook <kind>')
+    .description(`Record a passive lifecycle memory hook (${JOURNAL_HOOKS.join('|')})`)
+    .requiredOption('--input <file>', 'JSON payload file or - for stdin')
+    .option('--project <path>', 'Project/worktree root directory', process.cwd())
+    .action(async (kind, { input, project }) => {
+      if (!(JOURNAL_HOOKS as readonly string[]).includes(kind)) {
+        throw new Error(`Invalid memory hook "${kind}". Expected: ${JOURNAL_HOOKS.join(', ')}.`);
+      }
+      const { workspace } = await connect(project);
+      const journal = await connectMemoryJournal(workspace.root);
+      output(await journal.hook(kind as JournalHook, await readJsonInput(input)));
     });
 
   program

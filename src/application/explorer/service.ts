@@ -1,4 +1,4 @@
-// Pure application service for Project Explorer (v0.12.0).
+// Pure application service for Project Explorer (v0.12.1).
 // Zero Node.js APIs, zero React, zero elkjs. Imports only from domain/ and application/.
 import {
   validateArchGraph,
@@ -15,11 +15,13 @@ import {
   type ExplorerKnowledgeNoteSummary,
   type ExplorerSnapshot,
   type GitWorktreeDiff,
+  type ImpactAnalysis,
   type LayoutNodePosition,
 } from '../../domain/explorer/model.js';
 import {
   computeImpact,
   mergeLayoutPreservingPinned,
+  projectProposalGraph,
   verifyArchGraph,
   verifyWorkflows,
 } from '../../domain/explorer/verify.js';
@@ -64,13 +66,54 @@ export interface LayoutEnginePort {
 export interface ExplorerLiveSources {
   control: Pick<ControlService, 'report' | 'auditHistory'>;
   runtime: Pick<RuntimeService, 'report'>;
-  quality: Pick<QualityService, 'auditHistory'>;
+  quality: Pick<QualityService, 'auditHistory'> & Partial<Pick<QualityService, 'status'>>;
   harness: Pick<HarnessService, 'list'>;
   knowledge: Pick<KnowledgeService, 'snapshotForIntelligence'>;
   intelligence: Pick<IntelligenceService, 'correlate'>;
 }
 
+function isFullScanOutput(
+  raw: unknown
+): raw is { scannerIsProposal: true; suggestedGraph: unknown } {
+  return Boolean(
+    raw &&
+    typeof raw === 'object' &&
+    !Array.isArray(raw) &&
+    'scannerIsProposal' in raw &&
+    (raw as Record<string, unknown>).scannerIsProposal === true &&
+    'suggestedGraph' in raw
+  );
+}
+
+function layoutCacheKey(
+  nodes: readonly { id: string }[],
+  edges: readonly { id: string; from: string; to: string }[],
+  direction: 'RIGHT' | 'DOWN'
+): string {
+  const nKey = nodes
+    .map((n) => n.id)
+    .sort()
+    .join('|');
+  const eKey = edges
+    .map((e) => `${e.id}:${e.from}>${e.to}`)
+    .sort()
+    .join('|');
+  return `${direction}::${nKey}::${eKey}`;
+}
+
+function sanitizeErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw.replace(/[\r\n\t]+/g, ' ').slice(0, 240);
+}
+
+export interface ExplorerAutonomousPort {
+  snapshot(): Promise<NonNullable<ExplorerSnapshot['autonomous']>>;
+}
+
 export class ExplorerService {
+  private readonly elkCache = new Map<string, Record<string, { x: number; y: number }>>();
+  private lastCleanLiveSnapshot: { key: string; snapshot: ExplorerSnapshot } | null = null;
+
   constructor(
     private readonly projectName: string,
     private readonly scanner: ProjectScannerPort,
@@ -78,8 +121,24 @@ export class ExplorerService {
     private readonly gitImpact: GitImpactPort,
     private readonly layoutEngine: LayoutEnginePort,
     private readonly live: ExplorerLiveSources,
-    private readonly now: () => string
+    private readonly now: () => string,
+    private readonly currentWorktreeId?: string,
+    private readonly autonomousPort?: ExplorerAutonomousPort
   ) {}
+
+  private async cachedLayout(
+    nodes: readonly { id: string; width?: number; height?: number }[],
+    edges: readonly { id: string; from: string; to: string }[],
+    direction: 'RIGHT' | 'DOWN'
+  ): Promise<Record<string, { x: number; y: number }>> {
+    const key = layoutCacheKey(nodes, edges, direction);
+    const hit = this.elkCache.get(key);
+    if (hit) return hit;
+    const computed = await this.layoutEngine.layoutGraph(nodes, edges, direction);
+    if (this.elkCache.size > 64) this.elkCache.clear();
+    this.elkCache.set(key, computed);
+    return computed;
+  }
 
   async scan(): Promise<ArchScanResult> {
     return this.scanner.scan();
@@ -88,6 +147,7 @@ export class ExplorerService {
   private async collectAllKnowledge(): Promise<{
     vaultInitialized: boolean;
     privateNotesOmitted: number;
+    error?: string;
     notes: ExplorerKnowledgeNoteSummary[];
   }> {
     try {
@@ -108,17 +168,33 @@ export class ExplorerService {
             ...(n.content !== undefined ? { excerpt: n.content.slice(0, 320) } : {}),
           })),
       };
-    } catch {
-      return { vaultInitialized: false, privateNotesOmitted: 0, notes: [] };
+    } catch (err) {
+      return {
+        vaultInitialized: false,
+        privateNotesOmitted: 0,
+        error: `Falha ao ler vault de conhecimento: ${sanitizeErrorMessage(err)}`,
+        notes: [],
+      };
     }
   }
 
-  async applyGraph(raw: unknown) {
+  async applyGraph(raw: unknown, options?: { fromScan?: boolean }) {
+    let payload: unknown = raw;
+    if (isFullScanOutput(raw)) {
+      if (!options?.fromScan) {
+        throw new Error(
+          'Input appears to be the full output of "kyn arch scan". Review and extract ".suggestedGraph", or re-run with --from-scan.'
+        );
+      }
+      payload = raw.suggestedGraph;
+    }
     const graph = validateArchGraph({
-      ...(raw as Record<string, unknown>),
+      ...(payload && typeof payload === 'object' && !Array.isArray(payload)
+        ? (payload as Record<string, unknown>)
+        : {}),
       updatedAt:
-        raw && typeof raw === 'object' && 'updatedAt' in raw
-          ? (raw as Record<string, unknown>).updatedAt
+        payload && typeof payload === 'object' && !Array.isArray(payload) && 'updatedAt' in payload
+          ? (payload as Record<string, unknown>).updatedAt
           : this.now(),
     });
     const checkPaths = [
@@ -137,11 +213,10 @@ export class ExplorerService {
         );
       }
     }
-    await this.store.saveGraph(graph);
 
-    // Compute deterministic ELK layout for new/unpinned nodes while strictly preserving pinned coordinates.
-    const elkPos = await this.layoutEngine.layoutGraph(
-      graph.nodes.map((n) => ({ id: n.id, width: 220, height: 84 })),
+    // Compute and validate layout BEFORE saving graph so a layout failure never leaves partial state.
+    const elkPos = await this.cachedLayout(
+      graph.nodes.map((n) => ({ id: n.id, width: 224, height: 112 })),
       graph.edges.map((e) => ({ id: e.id, from: e.from, to: e.to })),
       'DOWN'
     );
@@ -152,7 +227,7 @@ export class ExplorerService {
       elkPos,
       graph.nodes.map((n) => n.id)
     );
-    const nextLayout: ArchLayout = {
+    const nextLayout: ArchLayout = validateArchLayout({
       schemaVersion: 1,
       updatedAt: this.now(),
       views: {
@@ -164,8 +239,11 @@ export class ExplorerService {
             : {}),
         },
       },
-    };
+    });
+
+    await this.store.saveGraph(graph);
     await this.store.saveLayout(nextLayout);
+    this.lastCleanLiveSnapshot = null;
     return {
       applied: true as const,
       nodes: graph.nodes.length,
@@ -304,12 +382,11 @@ export class ExplorerService {
       updatedAt: this.now(),
       workflows: nextList,
     });
-    await this.store.saveWorkflows(doc);
 
-    // Update layout for this workflow preserving any pinned step positions.
+    // Compute and validate layout BEFORE saving workflows so layout errors cannot leave stale state.
     const viewKey = `workflow:${wf.id}`;
-    const elkPos = await this.layoutEngine.layoutGraph(
-      wf.steps.map((s) => ({ id: s.id, width: 220, height: 84 })),
+    const elkPos = await this.cachedLayout(
+      wf.steps.map((s) => ({ id: s.id, width: 224, height: 112 })),
       wf.transitions.map((t) => ({ id: t.id, from: t.from, to: t.to })),
       'RIGHT'
     );
@@ -320,7 +397,7 @@ export class ExplorerService {
       elkPos,
       wf.steps.map((s) => s.id)
     );
-    await this.store.saveLayout({
+    const nextLayout: ArchLayout = validateArchLayout({
       schemaVersion: 1,
       updatedAt: this.now(),
       views: {
@@ -333,6 +410,10 @@ export class ExplorerService {
         },
       },
     });
+
+    await this.store.saveWorkflows(doc);
+    await this.store.saveLayout(nextLayout);
+    this.lastCleanLiveSnapshot = null;
     return {
       applied: true as const,
       workflowId: wf.id,
@@ -396,6 +477,7 @@ export class ExplorerService {
         : raw;
     const proposal = validateArchProposal(candidate);
     await this.store.saveProposal(proposal);
+    this.lastCleanLiveSnapshot = null;
     return {
       saved: true as const,
       status: 'planned' as const,
@@ -428,6 +510,7 @@ export class ExplorerService {
     }
     const merged: ArchLayout = { schemaVersion: 1, updatedAt: this.now(), views };
     await this.store.saveLayout(merged);
+    this.lastCleanLiveSnapshot = null;
     return { saved: true as const, views: Object.keys(views).sort() };
   }
 
@@ -441,7 +524,6 @@ export class ExplorerService {
       workflowsDoc,
       existingLayout,
       proposals,
-      scan,
       controlReport,
       controlHistory,
       runtimeReport,
@@ -453,7 +535,6 @@ export class ExplorerService {
       this.store.loadWorkflows(),
       this.store.loadLayout(),
       this.store.listProposals(),
-      this.scanner.scan(),
       this.live.control.report(),
       this.live.control.auditHistory(),
       this.live.runtime.report(),
@@ -462,21 +543,55 @@ export class ExplorerService {
       this.collectAllKnowledge(),
     ]);
 
-    const graph = committedGraph ?? scan.suggestedGraph;
-    const graphSource: ExplorerSnapshot['graphSource'] = committedGraph
-      ? 'committed'
-      : 'scanner_preview';
     const workflows = workflowsDoc?.workflows ?? [];
     const selectedProposal =
       options?.proposalId !== undefined
         ? (proposals.find((p) => p.id === options.proposalId) ?? null)
         : (proposals[0] ?? null);
-
-    const activeBaseline =
+    const defaultBaseline =
       options?.baselineCommit ??
       selectedProposal?.baselineCommit ??
       controlHistory.contracts[0]?.baseline;
-    const git = await this.gitImpact.inspect(activeBaseline);
+
+    // Inspect Git once per distinct baseline across all proposals.
+    const uniqueBaselines = new Set<string | undefined>([defaultBaseline]);
+    for (const p of proposals)
+      uniqueBaselines.add(
+        options?.baselineCommit ?? p.baselineCommit ?? controlHistory.contracts[0]?.baseline
+      );
+    const gitByBaseline = new Map<string, GitWorktreeDiff>();
+    for (const bl of uniqueBaselines) {
+      const key = bl ?? '__HEAD__';
+      if (!gitByBaseline.has(key)) {
+        gitByBaseline.set(key, await this.gitImpact.inspect(bl));
+      }
+    }
+    const defaultGit = gitByBaseline.get(defaultBaseline ?? '__HEAD__')!;
+
+    // Return cached clean snapshot during --serve polling when nothing changed.
+    if (options?.liveMode && defaultGit.dirtyFiles.length === 0) {
+      const cacheKey = JSON.stringify({
+        p: options.proposalId ?? null,
+        b: defaultGit.baselineCommit,
+        h: defaultGit.headCommit,
+        gu: committedGraph?.updatedAt ?? null,
+        wu: workflowsDoc?.updatedAt ?? null,
+        lu: existingLayout?.updatedAt ?? null,
+        pr: proposals.map((x) => `${x.id}:${x.createdAt}`),
+        qc: qualityHistory.runs.length,
+        cc: controlHistory.contracts.length,
+        kc: `${knowledge.vaultInitialized}:${knowledge.notes.length}:${knowledge.error ?? ''}`,
+      });
+      if (this.lastCleanLiveSnapshot && this.lastCleanLiveSnapshot.key === cacheKey) {
+        return { ...this.lastCleanLiveSnapshot.snapshot, generatedAt: this.now() };
+      }
+    }
+
+    const scan = await this.scanner.scan();
+    const graph = committedGraph ?? scan.suggestedGraph;
+    const graphSource: ExplorerSnapshot['graphSource'] = committedGraph
+      ? 'committed'
+      : 'scanner_preview';
 
     const allPaths = [
       ...new Set([
@@ -492,12 +607,20 @@ export class ExplorerService {
             ...s.evidence.map((e) => e.file ?? '').filter(Boolean),
           ])
         ),
+        ...proposals.flatMap((p) => [
+          ...p.addNodes.flatMap((n) => [...n.files, ...n.tests]),
+          ...p.modifyNodes.flatMap((m) => m.files ?? []),
+        ]),
       ]),
     ];
     const [fileDigests, fileSymbols] = await Promise.all([
       this.scanner.fileDigests(allPaths),
       this.scanner.fileSymbols(allPaths),
     ]);
+    const existingFiles = new Set<string>();
+    for (const [f, d] of fileDigests.entries()) {
+      if (d !== null && d !== undefined) existingFiles.add(f);
+    }
 
     const archVerify = verifyArchGraph({
       graph,
@@ -515,12 +638,45 @@ export class ExplorerService {
       now: this.now(),
     });
 
-    // Compute deterministic ELK layouts for architecture, planned previews and each workflow.
+    // Resolve live quality status per specId referenced by graph nodes or proposals.
+    const currentQualityStates = new Map<
+      string,
+      { state: 'planned' | 'stale' | 'blocked' | 'ready' | 'done'; runId: string | null }
+    >();
+    if (typeof this.live.quality.status === 'function') {
+      const specIds = [
+        ...new Set([
+          ...graph.nodes.flatMap((n) => n.specIds),
+          ...proposals.flatMap((p) => p.addNodes.flatMap((n) => n.specIds)),
+        ]),
+      ];
+      for (const specId of specIds) {
+        try {
+          const st = await this.live.quality.status(specId);
+          currentQualityStates.set(specId, { state: st.state, runId: st.run?.id ?? null });
+        } catch {
+          // Spec may not exist in this local clone; fall back to historical run check.
+        }
+      }
+    }
+
+    // Build active contracts strictly from running contracts in the current worktree.
+    const contractStatusById = new Map(
+      controlReport.contracts.map((c) => [c.id, { status: c.status, worktreeId: c.worktreeId }])
+    );
+    const activeContracts = controlHistory.contracts.map((c) => ({
+      id: c.id,
+      worktreeId: contractStatusById.get(c.id)?.worktreeId ?? c.worktreeId,
+      status: contractStatusById.get(c.id)?.status ?? 'unavailable',
+      writes: c.policy.writes,
+    }));
+
+    // Compute deterministic ELK layouts for architecture, workflows and all proposal projections.
     const elkLayouts: ExplorerSnapshot['elkLayouts'] = {};
     const effectiveLayouts: Record<string, Record<string, LayoutNodePosition>> = {};
 
-    elkLayouts.architecture = await this.layoutEngine.layoutGraph(
-      graph.nodes.map((n) => ({ id: n.id, width: 224, height: 86 })),
+    elkLayouts.architecture = await this.cachedLayout(
+      graph.nodes.map((n) => ({ id: n.id, width: 224, height: 112 })),
       graph.edges.map((e) => ({ id: e.id, from: e.from, to: e.to })),
       'DOWN'
     );
@@ -533,8 +689,8 @@ export class ExplorerService {
 
     for (const wf of workflows) {
       const viewKey = `workflow:${wf.id}`;
-      elkLayouts[viewKey] = await this.layoutEngine.layoutGraph(
-        wf.steps.map((s) => ({ id: s.id, width: 224, height: 86 })),
+      elkLayouts[viewKey] = await this.cachedLayout(
+        wf.steps.map((s) => ({ id: s.id, width: 224, height: 112 })),
         wf.transitions.map((t) => ({ id: t.id, from: t.from, to: t.to })),
         'RIGHT'
       );
@@ -546,44 +702,87 @@ export class ExplorerService {
       );
     }
 
+    const proposalImpacts: Record<string, ImpactAnalysis> = {};
     for (const p of proposals) {
-      const viewKey = `proposal:${p.id}`;
-      const existingIds = new Set(graph.nodes.map((n) => n.id));
-      const pNodes = [
-        ...graph.nodes.filter(
-          (n) =>
-            p.modifyNodes.some((m) => m.id === n.id) ||
-            p.removeNodeIds.includes(n.id) ||
-            p.addEdges.some((e) => e.from === n.id || e.to === n.id)
-        ),
-        ...p.addNodes.filter((n) => !existingIds.has(n.id)),
-      ];
-      const pNodeIds = new Set(pNodes.map((n) => n.id));
-      const pEdges = p.addEdges.filter((e) => pNodeIds.has(e.from) && pNodeIds.has(e.to));
-      elkLayouts[viewKey] = await this.layoutEngine.layoutGraph(
-        pNodes.map((n) => ({ id: n.id, width: 224, height: 86 })),
-        pEdges.map((e) => ({ id: e.id, from: e.from, to: e.to })),
+      const deltaProj = projectProposalGraph(graph, p, 'delta');
+      const deltaKey = `proposal:${p.id}`;
+      elkLayouts[deltaKey] = await this.cachedLayout(
+        deltaProj.nodes.map((n) => ({ id: n.id, width: 224, height: 112 })),
+        deltaProj.edges.map((e) => ({ id: e.id, from: e.from, to: e.to })),
         'RIGHT'
       );
-      effectiveLayouts[viewKey] = mergeLayoutPreservingPinned(
+      effectiveLayouts[deltaKey] = mergeLayoutPreservingPinned(
         existingLayout,
-        viewKey,
-        elkLayouts[viewKey],
-        pNodes.map((n) => n.id)
+        deltaKey,
+        elkLayouts[deltaKey],
+        deltaProj.nodes.map((n) => n.id)
       );
+
+      const afterProj = projectProposalGraph(graph, p, 'after');
+      const afterKey = `proposal-after:${p.id}`;
+      elkLayouts[afterKey] = await this.cachedLayout(
+        afterProj.nodes.map((n) => ({ id: n.id, width: 224, height: 112 })),
+        afterProj.edges.map((e) => ({ id: e.id, from: e.from, to: e.to })),
+        'DOWN'
+      );
+      effectiveLayouts[afterKey] = mergeLayoutPreservingPinned(
+        existingLayout,
+        afterKey,
+        elkLayouts[afterKey],
+        afterProj.nodes.map((n) => n.id)
+      );
+
+      const compareProj = projectProposalGraph(graph, p, 'compare');
+      const compareKey = `proposal-compare:${p.id}`;
+      elkLayouts[compareKey] = await this.cachedLayout(
+        compareProj.nodes.map((n) => ({ id: n.id, width: 224, height: 112 })),
+        compareProj.edges.map((e) => ({ id: e.id, from: e.from, to: e.to })),
+        'DOWN'
+      );
+      effectiveLayouts[compareKey] = mergeLayoutPreservingPinned(
+        existingLayout,
+        compareKey,
+        elkLayouts[compareKey],
+        compareProj.nodes.map((n) => n.id)
+      );
+
+      const pBaseline =
+        options?.baselineCommit ?? p.baselineCommit ?? controlHistory.contracts[0]?.baseline;
+      const pGit = gitByBaseline.get(pBaseline ?? '__HEAD__') ?? defaultGit;
+      proposalImpacts[p.id] = computeImpact({
+        graph,
+        workflows,
+        proposal: p,
+        git: pGit,
+        runs: qualityHistory.runs,
+        contracts: controlHistory.contracts,
+        archVerify,
+        knowledgeNotes: knowledge.notes,
+        now: this.now(),
+        existingFiles,
+        activeContracts,
+        currentWorktreeId: this.currentWorktreeId,
+        currentQualityStates,
+      });
     }
 
-    const impact = computeImpact({
-      graph,
-      workflows,
-      proposal: selectedProposal,
-      git,
-      runs: qualityHistory.runs,
-      contracts: controlHistory.contracts,
-      archVerify,
-      knowledgeNotes: knowledge.notes,
-      now: this.now(),
-    });
+    const impact = selectedProposal
+      ? proposalImpacts[selectedProposal.id]
+      : computeImpact({
+          graph,
+          workflows,
+          proposal: null,
+          git: defaultGit,
+          runs: qualityHistory.runs,
+          contracts: controlHistory.contracts,
+          archVerify,
+          knowledgeNotes: knowledge.notes,
+          now: this.now(),
+          existingFiles,
+          activeContracts,
+          currentWorktreeId: this.currentWorktreeId,
+          currentQualityStates,
+        });
 
     let intelligence: ExplorerSnapshot['intelligence'] = { patterns: [], metrics: null };
     try {
@@ -599,8 +798,12 @@ export class ExplorerService {
         })),
         metrics: corr.metrics,
       };
-    } catch {
-      intelligence = { patterns: [], metrics: null };
+    } catch (err) {
+      intelligence = {
+        error: `Falha ao correlacionar evidências: ${sanitizeErrorMessage(err)}`,
+        patterns: [],
+        metrics: null,
+      };
     }
 
     const validRuns = qualityHistory.runs.filter((r) => r.invalidReason === null);
@@ -608,7 +811,16 @@ export class ExplorerService {
     const failedRuns = validRuns.filter((r) => !allPassed(r)).length;
     const invalidatedRuns = qualityHistory.runs.filter((r) => r.invalidReason !== null).length;
 
-    return {
+    let autonomous: ExplorerSnapshot['autonomous'];
+    if (this.autonomousPort) {
+      try {
+        autonomous = await this.autonomousPort.snapshot();
+      } catch {
+        autonomous = undefined;
+      }
+    }
+
+    const snapshot: ExplorerSnapshot = {
       schemaVersion: 1,
       generatedAt: this.now(),
       project: graph.project,
@@ -618,10 +830,13 @@ export class ExplorerService {
       graph,
       workflows,
       proposals,
+      selectedProposalId: selectedProposal?.id ?? null,
       layout: existingLayout ?? { schemaVersion: 1, updatedAt: this.now(), views: {} },
       elkLayouts,
       effectiveLayouts,
       impact,
+      proposalImpacts,
+      scanCoverage: scan.coverage,
       archVerify,
       workflowVerify,
       stacks: scan.stacks,
@@ -656,6 +871,27 @@ export class ExplorerService {
       })),
       knowledge,
       intelligence,
+      ...(autonomous ? { autonomous } : {}),
     };
+
+    if (options?.liveMode && defaultGit.dirtyFiles.length === 0) {
+      const cacheKey = JSON.stringify({
+        p: options.proposalId ?? null,
+        b: defaultGit.baselineCommit,
+        h: defaultGit.headCommit,
+        gu: committedGraph?.updatedAt ?? null,
+        wu: workflowsDoc?.updatedAt ?? null,
+        lu: existingLayout?.updatedAt ?? null,
+        pr: proposals.map((x) => `${x.id}:${x.createdAt}`),
+        qc: qualityHistory.runs.length,
+        cc: controlHistory.contracts.length,
+        kc: `${knowledge.vaultInitialized}:${knowledge.notes.length}:${knowledge.error ?? ''}`,
+      });
+      this.lastCleanLiveSnapshot = { key: cacheKey, snapshot };
+    } else {
+      this.lastCleanLiveSnapshot = null;
+    }
+
+    return snapshot;
   }
 }

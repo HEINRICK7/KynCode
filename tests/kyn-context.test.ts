@@ -93,6 +93,19 @@ describe('selective context', () => {
     expect(() =>
       parseManifest({ schemaVersion: 1, documents: ['docs/a.md', 'docs/a.md'] })
     ).toThrow();
+    expect(
+      prepareContext({ task: 'pix', agent: 'kiro', maxTokens: 1000, policies: [policy], documents })
+        .agent
+    ).toBe('kiro');
+    expect(
+      prepareContext({
+        task: 'pix',
+        agent: 'antigravity',
+        maxTokens: 1000,
+        policies: [policy],
+        documents,
+      }).agent
+    ).toBe('antigravity');
     expect(() =>
       prepareContext({
         task: 'pix',

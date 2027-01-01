@@ -171,7 +171,8 @@ function resolveRelativeImport(
 function analyzeTsJs(
   path: string,
   code: string,
-  allFiles: ReadonlySet<string>
+  allFiles: ReadonlySet<string>,
+  symbolLimit = 80
 ): { symbols: string[]; relations: DiscoveredRelation[] } {
   const symbols = new Set<string>();
   const relations: DiscoveredRelation[] = [];
@@ -304,7 +305,25 @@ function analyzeTsJs(
   };
   visit(source);
 
-  return { symbols: [...symbols].sort().slice(0, 80), relations };
+  const sortedSymbols = [...symbols].sort();
+  return {
+    symbols: Number.isFinite(symbolLimit) ? sortedSymbols.slice(0, symbolLimit) : sortedSymbols,
+    relations,
+  };
+}
+
+const AST_SUPPORTED_STACKS = ['JavaScript', 'TypeScript'];
+
+function safeEdgeId(fromId: string, toId: string, relation: string): string {
+  const clean = `${fromId}--${toId}:${relation}`
+    .replace(/[^A-Za-z0-9._:/-]+/g, '-')
+    .replace(/^[^A-Za-z0-9]+/, 'e-');
+  if (clean.length <= 128) return clean;
+  const hash = createHash('sha256')
+    .update(`${fromId}\0${toId}\0${relation}`)
+    .digest('hex')
+    .slice(0, 12);
+  return `${clean.slice(0, 115)}-${hash}`;
 }
 
 function buildSuggestedGraph(
@@ -312,19 +331,29 @@ function buildSuggestedGraph(
   now: string,
   modules: readonly DiscoveredModule[],
   relations: readonly DiscoveredRelation[]
-): ArchGraph {
+): {
+  graph: ArchGraph;
+  truncatedSuggestedNodes: number;
+  truncatedSuggestedEdges: number;
+  truncatedNodeFiles: number;
+} {
   const domainSet = new Set<string>();
   const nodeMap = new Map<string, ArchNode>();
   const fileToNodeId = new Map<string, string>();
+  let truncatedNodeFiles = 0;
 
   for (const mod of modules) {
     if (mod.layer === 'test' || mod.layer === 'config') continue;
-    const nodeId = `${mod.layer}:${mod.domain}`;
+    const nodeId = `${mod.layer}:${mod.domain}`
+      .replace(/[^A-Za-z0-9._:/-]+/g, '-')
+      .replace(/^[^A-Za-z0-9]+/, 'n-')
+      .slice(0, 128);
     domainSet.add(mod.domain);
     fileToNodeId.set(mod.path, nodeId);
     const existing = nodeMap.get(nodeId);
     if (existing) {
       if (existing.files.length < 80) existing.files.push(mod.path);
+      else truncatedNodeFiles += 1;
       for (const s of mod.symbols) {
         if (existing.symbols.length < 120 && !existing.symbols.includes(s))
           existing.symbols.push(s);
@@ -360,18 +389,39 @@ function buildSuggestedGraph(
     }
   }
 
-  const domains: ArchDomain[] = [...domainSet].sort().map((id) => ({
-    id,
-    label: id.charAt(0).toUpperCase() + id.slice(1),
-    description: `Domain "${id}" discovered from repository layout.`,
-  }));
-  const nodes = [...nodeMap.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const allSortedNodes = [...nodeMap.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const keptNodes = allSortedNodes.slice(0, 400);
+  const truncatedSuggestedNodes = Math.max(0, allSortedNodes.length - keptNodes.length);
+  const keptNodeIds = new Set(keptNodes.map((n) => n.id));
+  const keptDomainIds = new Set(keptNodes.map((n) => n.domain));
+  const domains: ArchDomain[] = [...domainSet]
+    .filter((id) => keptDomainIds.has(id))
+    .sort()
+    .slice(0, 64)
+    .map((id) => ({
+      id,
+      label: id.charAt(0).toUpperCase() + id.slice(1),
+      description: `Domain "${id}" discovered from repository layout.`,
+    }));
+  const finalDomainIds = new Set(domains.map((d) => d.id));
+  const finalNodes = keptNodes.filter((n) => finalDomainIds.has(n.domain));
+  const finalNodeIds = new Set(finalNodes.map((n) => n.id));
+
   const edgeMap = new Map<string, ArchEdge>();
   for (const rel of relations) {
     const fromId = fileToNodeId.get(rel.fromFile);
     const toId = fileToNodeId.get(rel.toTarget);
-    if (!fromId || !toId || fromId === toId) continue;
-    const edgeId = `${fromId}->${toId}:${rel.relation}`;
+    if (
+      !fromId ||
+      !toId ||
+      fromId === toId ||
+      !keptNodeIds.has(fromId) ||
+      !keptNodeIds.has(toId) ||
+      !finalNodeIds.has(fromId) ||
+      !finalNodeIds.has(toId)
+    )
+      continue;
+    const edgeId = safeEdgeId(fromId, toId, rel.relation);
     if (edgeMap.has(edgeId)) continue;
     edgeMap.set(edgeId, {
       id: edgeId,
@@ -385,16 +435,25 @@ function buildSuggestedGraph(
     });
   }
 
+  const allSortedEdges = [...edgeMap.values()].sort((a, b) => a.id.localeCompare(b.id));
+  const keptEdges = allSortedEdges.slice(0, 600);
+  const truncatedSuggestedEdges = Math.max(0, allSortedEdges.length - keptEdges.length);
+
   return {
-    schemaVersion: 1,
-    project: projectName,
-    updatedAt: now,
-    domains:
-      domains.length > 0
-        ? domains
-        : [{ id: 'core', label: 'Core', description: 'Default core domain.' }],
-    nodes,
-    edges: [...edgeMap.values()].sort((a, b) => a.id.localeCompare(b.id)).slice(0, 600),
+    graph: {
+      schemaVersion: 1,
+      project: projectName,
+      updatedAt: now,
+      domains:
+        domains.length > 0
+          ? domains
+          : [{ id: 'core', label: 'Core', description: 'Default core domain.' }],
+      nodes: finalNodes,
+      edges: keptEdges,
+    },
+    truncatedSuggestedNodes,
+    truncatedSuggestedEdges,
+    truncatedNodeFiles,
   };
 }
 
@@ -411,22 +470,35 @@ export class LocalProjectScanner implements ProjectScannerPort {
     const manifests = allPaths.filter((p) =>
       MANIFEST_NAMES.some((m) => p === m || p.endsWith('/' + m))
     );
-    const sourcePaths = allPaths.filter((p) => SOURCE_EXT.test(p)).slice(0, MAX_SCAN_FILES);
-    const skippedCount = Math.max(
-      0,
-      allPaths.filter((p) => SOURCE_EXT.test(p)).length - sourcePaths.length
-    );
+    const allSourcePaths = allPaths.filter((p) => SOURCE_EXT.test(p));
+    const sourcePaths = allSourcePaths.slice(0, MAX_SCAN_FILES);
+    const truncatedFiles = Math.max(0, allSourcePaths.length - sourcePaths.length);
 
     const modules: DiscoveredModule[] = [];
     const relations: DiscoveredRelation[] = [];
     const stacks = new Set<string>();
+    const warnings: string[] = [];
+    let skippedSymlinks = 0;
+    let skippedUnreadable = 0;
+    let nonAstFilesCount = 0;
 
     for (const relPath of sourcePaths) {
-      if (!(await safeFile(this.root, relPath))) continue;
       let bytes: Buffer;
       try {
+        if (!(await safeFile(this.root, relPath))) {
+          skippedUnreadable += 1;
+          continue;
+        }
         bytes = await readSafeFile(this.root, relPath, MAX_FILE_BYTES);
-      } catch {
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (/symlink/i.test(msg)) {
+          skippedSymlinks += 1;
+          if (warnings.length < 25) warnings.push(`Ignored symlink file: ${relPath}`);
+        } else {
+          skippedUnreadable += 1;
+          if (warnings.length < 25) warnings.push(`Skipped unreadable file: ${relPath}`);
+        }
         continue;
       }
       const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -435,9 +507,11 @@ export class LocalProjectScanner implements ProjectScannerPort {
       const layer = classifyLayer(relPath);
       let symbols: string[] = [];
       if (TS_JS_EXT.test(relPath)) {
-        const analysis = analyzeTsJs(relPath, bytes.toString('utf8'), fileSet);
+        const analysis = analyzeTsJs(relPath, bytes.toString('utf8'), fileSet, 80);
         symbols = analysis.symbols;
         relations.push(...analysis.relations);
+      } else {
+        nonAstFilesCount += 1;
       }
       modules.push({
         path: relPath,
@@ -451,6 +525,29 @@ export class LocalProjectScanner implements ProjectScannerPort {
     }
 
     const now = this.now();
+    const suggested = buildSuggestedGraph(this.projectName, now, modules, relations);
+    if (truncatedFiles > 0) {
+      warnings.push(
+        `File limit reached: ${truncatedFiles} source file(s) omitted (max ${MAX_SCAN_FILES}).`
+      );
+    }
+    if (suggested.truncatedSuggestedNodes > 0) {
+      warnings.push(
+        `Suggested graph node limit reached: ${suggested.truncatedSuggestedNodes} omitted.`
+      );
+    }
+    if (suggested.truncatedSuggestedEdges > 0) {
+      warnings.push(
+        `Suggested graph edge limit reached: ${suggested.truncatedSuggestedEdges} omitted.`
+      );
+    }
+    if (suggested.truncatedNodeFiles > 0) {
+      warnings.push(
+        `Per-node file limit reached: ${suggested.truncatedNodeFiles} file ref(s) omitted.`
+      );
+    }
+    const skippedCount = truncatedFiles + skippedSymlinks + skippedUnreadable;
+
     return {
       schemaVersion: 1,
       scannedAt: now,
@@ -460,9 +557,22 @@ export class LocalProjectScanner implements ProjectScannerPort {
       manifests: manifests.sort(),
       fileCount: modules.length,
       skippedCount,
+      coverage: {
+        totalSourceFiles: allSourcePaths.length,
+        scannedFiles: modules.length,
+        truncatedFiles,
+        skippedSymlinks,
+        skippedUnreadable,
+        truncatedSuggestedNodes: suggested.truncatedSuggestedNodes,
+        truncatedSuggestedEdges: suggested.truncatedSuggestedEdges,
+        truncatedNodeFiles: suggested.truncatedNodeFiles,
+        astSupportedStacks: AST_SUPPORTED_STACKS,
+        nonAstFilesCount,
+        warnings,
+      },
       modules,
       relations,
-      suggestedGraph: buildSuggestedGraph(this.projectName, now, modules, relations),
+      suggestedGraph: suggested.graph,
     };
   }
 
@@ -495,7 +605,8 @@ export class LocalProjectScanner implements ProjectScannerPort {
       try {
         if (!(await safeFile(this.root, relPath))) continue;
         const bytes = await readSafeFile(this.root, relPath, MAX_FILE_BYTES);
-        const analysis = analyzeTsJs(relPath, bytes.toString('utf8'), allPaths);
+        // Unlimited symbol extraction during verification so symbols past index 80 are never falsely flagged missing.
+        const analysis = analyzeTsJs(relPath, bytes.toString('utf8'), allPaths, Infinity);
         out.set(relPath, new Set(analysis.symbols));
       } catch {
         continue;

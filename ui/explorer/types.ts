@@ -129,11 +129,50 @@ export interface NodeLiveStatus {
   nodeId: string;
   impactStatus: string;
   modifiedInWorktree: boolean;
-  qualityStatus: 'passed' | 'failed' | 'invalidated' | 'none';
+  qualityStatus: 'passed' | 'failed' | 'invalidated' | 'stale' | 'none';
   qualityRunIds: string[];
   inActiveContractScope: boolean;
   divergences: VerificationFinding[];
   knowledgeLinks: Array<{ path: string; title: string; reviewStatus: string }>;
+  evidenceNote?: string;
+}
+
+export interface ArchScanCoverage {
+  totalSourceFiles: number;
+  scannedFiles: number;
+  truncatedFiles: number;
+  skippedSymlinks: number;
+  skippedUnreadable: number;
+  truncatedSuggestedNodes: number;
+  truncatedSuggestedEdges: number;
+  truncatedNodeFiles: number;
+  astSupportedStacks: string[];
+  nonAstFilesCount: number;
+  warnings: string[];
+}
+
+export interface ImpactAnalysis {
+  branch: string;
+  headCommit: string;
+  baselineCommit: string;
+  baselineValid: boolean;
+  baselineWarning?: string;
+  proposalId: string | null;
+  dirtyFiles: string[];
+  addedFiles: string[];
+  modifiedFiles: string[];
+  deletedFiles: string[];
+  renamedFiles: Array<{ from: string; to: string }>;
+  plannedImplemented: string[];
+  plannedPartial: string[];
+  plannedMissing: string[];
+  plannedModified: string[];
+  plannedRemoved: string[];
+  unplannedAdditions: string[];
+  unplannedModifications: string[];
+  brokenReferences: string[];
+  impactedWorkflowIds: string[];
+  nodeStatuses: Record<string, NodeLiveStatus>;
 }
 
 export interface ControlContractRow {
@@ -171,6 +210,7 @@ export interface ExplorerSnapshot {
   graph: ArchGraph;
   workflows: ArchWorkflow[];
   proposals: ArchProposal[];
+  selectedProposalId: string | null;
   layout: {
     schemaVersion: 1;
     updatedAt: string;
@@ -178,24 +218,9 @@ export interface ExplorerSnapshot {
   };
   elkLayouts: Record<string, Record<string, { x: number; y: number }>>;
   effectiveLayouts: Record<string, Record<string, LayoutNodePosition>>;
-  impact: {
-    branch: string;
-    headCommit: string;
-    baselineCommit: string;
-    proposalId: string | null;
-    dirtyFiles: string[];
-    addedFiles: string[];
-    modifiedFiles: string[];
-    deletedFiles: string[];
-    plannedImplemented: string[];
-    plannedMissing: string[];
-    plannedModified: string[];
-    unplannedAdditions: string[];
-    unplannedModifications: string[];
-    brokenReferences: string[];
-    impactedWorkflowIds: string[];
-    nodeStatuses: Record<string, NodeLiveStatus>;
-  };
+  impact: ImpactAnalysis;
+  proposalImpacts: Record<string, ImpactAnalysis>;
+  scanCoverage: ArchScanCoverage;
   archVerify: {
     ok: boolean;
     divergences: VerificationFinding[];
@@ -249,6 +274,7 @@ export interface ExplorerSnapshot {
   knowledge: {
     vaultInitialized: boolean;
     privateNotesOmitted: number;
+    error?: string;
     notes: Array<{
       path: string;
       noteId: string;
@@ -261,6 +287,7 @@ export interface ExplorerSnapshot {
     }>;
   };
   intelligence: {
+    error?: string;
     patterns: Array<{
       patternId: string;
       kind: string;
@@ -273,6 +300,36 @@ export interface ExplorerSnapshot {
       coverage?: { workflowCoverageRatio?: number | null; approvedNotes?: number };
       obsolescence?: { staleNotes?: number; stalenessRatio?: number | null };
     } | null;
+  };
+  autonomous?: {
+    configPresent: boolean;
+    preset: string;
+    archGuard: {
+      ok: boolean;
+      violationCount: number;
+      cycleCount: number;
+      violations: Array<{
+        rule: string;
+        kind: string;
+        fromFile: string;
+        toTarget: string;
+        message: string;
+      }>;
+    };
+    pipelines: Array<{
+      id: string;
+      name: string;
+      status: string;
+      currentStage: string | null;
+      checkpoints: number;
+      isolatedCount: number;
+      readyForHumanMergeReview: boolean;
+    }>;
+    memorySummary: {
+      decisions: number;
+      conventions: number;
+      gateFailures: number;
+    };
   };
 }
 
